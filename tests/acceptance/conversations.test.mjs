@@ -179,20 +179,18 @@ test('continued chat freezes business confirmation in its original session and n
   await core.confirmLatest({...continued,sessionId:routed.sessionId},false,AbortSignal.timeout(1000),{name:'schedule',token:'frozen'});assert.deepEqual(confirmed,['old'])
 })
 
-test('model selection uses the official durable Agent model and preserves the choice on resume',async()=>{
-  const require=createRequire(new URL('../../plugins/core/package.json',import.meta.url))
-  const {AgentModel}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-agent')).href)
+test('model selection uses the official session events and preserves the choice on resume',async()=>{
   const {HarnessModels}=await import('../../plugins/core/lib/harness/models.js')
-  let state={lastUsed:{provider:'fixture',model:'saved'},pending:null};const appended=[]
-  const model=new AgentModel(()=>state,{append(type,data){appended.push({type,data});state={...state,pending:data}}},{provider:'fixture',model:'fallback'})
-  const agent={model},models=new HarnessModels(),listeners=[]
+  const header={config:{provider:'fixture',model:'saved'}},appended=[]
+  const session={snapshotEvents:()=>appended,requestHeader:()=>header,append(type,data){appended.push({type,data})}}
+  const agent={session},models=new HarnessModels(),listeners=[]
   const scope={on(name,listener){listeners.push({name,listener});return()=>{}},effect(){}}
   await models.mount(scope,agent,{provider:'fixture',model:'fallback'})
   assert.equal(models.current(agent).model,'saved','Resume must retain the persisted model choice')
   assert.equal(appended.length,0,'Mounting must not reset the restored selection')
   models.select(agent,{provider:'fixture',model:'next'})
   assert.equal(models.current(agent).model,'next');assert.equal(appended[0].type,'model/selection')
-  const resumed={model:new AgentModel(()=>state,{append(){throw Error('read-only probe')}},{provider:'fixture',model:'fallback'})}
+  const resumed={session}
   assert.equal(new HarnessModels().current(resumed).model,'next','A recreated adapter reads the durable selection')
   assert.throws(()=>models.select(resumed,{provider:'fixture',model:'foreign'}),/owned_elsewhere/)
   assert(listeners.some(row=>row.name==='agent/pre-step'))

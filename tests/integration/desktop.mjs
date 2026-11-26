@@ -17,6 +17,7 @@ import {prepareFeatureMocks} from '../support/feature-probes.mjs'
 import {cleanupVerification} from '../../tooling/cleanup-verification.mjs'
 if(process.argv.includes('--preview')&&!process.stdin.isTTY)throw new Error('Preview requires an interactive terminal; run without --preview for automated verification')
 const messagesOnly=process.argv.includes('--feishu-messages')
+const withoutFeishu=process.argv.includes('--without-feishu')
 const host=await officialHost(),work=await mkdtemp(path.join(tmpdir(),'telebot-desktop-')),workspace=path.join(work,'workspace 中文');await mkdir(workspace)
 const home=path.join(work,'home'),user=path.join(work,'user');await mkdir(user)
 const env={...verificationEnvironment(home),HOME:user,USERPROFILE:user},profile='native-entry-verify',evidence={runtime:host.version,platform:process.platform,carrier:'official Web owner RPC; same SessionController as Desktop',minimalInstalledFeishu:false,paidModels:false,checks:[]},check=value=>{evidence.checks.push(value);console.log('PASS '+value)}
@@ -65,6 +66,7 @@ try{
  const identity=(await fixture({action:'inspect',sessionId:combined})).actor.userId;await acp.stop();acp=undefined;await save();await open('cold-native');await active('automation');listing=await prompt(combined,'NATIVE_TASK_LIST');assert.equal((await fixture({action:'inspect',sessionId:combined})).actor.userId,identity);check('cold native SessionController restores original session and durable owner binding without Feishu');await acp.stop();acp=undefined
 
  }
+ if(!withoutFeishu){
  platform=await startMockFeishu();env.FEISHU_APP_SECRET='loopback-app-secret';env.FEISHU_VERIFICATION_TOKEN='loopback-source-token';env.FEISHU_ENCRYPT_KEY='';const feishuArchive=manifest.packages.find(row=>row.name==='@telebot/feishu');await command(['plugin','--profile',profile,'add','file:'+path.join(root,'dist',feishuArchive.filename).replaceAll('\\','/')]);
  const reserveFeishu=createServer();reserveFeishu.listen(0,'127.0.0.1');await once(reserveFeishu,'listening');const ingressPort=reserveFeishu.address().port;await new Promise(resolve=>reserveFeishu.close(resolve));rows.push({id:'telebot-feishu',disabled:false,config:{dedicatedIngress:true,deploymentPort:ingressPort,appId:'cli_test',adminUserIds:['ou_alice'],workspace,apiBaseUrl:platform.origin,provider:'telebot-verification',model:'telebot-mock-a',businessEnabled:true,business:{resourcesJson:JSON.stringify([{alias:'native-table',kind:'bitable',id:'native-base',tableId:'native-table',identity:'tenant',tokenRef:'FEISHU_APP_TENANT',expiresAt:0,capabilities:['bitable.read','bitable.create','bitable.update','bitable.delete']}])},mergeMs:0,pollMs:25,streamProgress:false}});await save();await open('dual');if(!messagesOnly)await active('codex');await active('feishu');
  const payload={schema:'2.0',header:{app_id:'cli_test',event_id:'native-dual-deny',event_type:'im.message.receive_v1',token:env.FEISHU_VERIFICATION_TOKEN},event:{sender:{sender_type:'user',sender_id:{open_id:'ou_alice'}},message:{message_id:'om_dual_deny',chat_id:'oc_dual',chat_type:'p2p',message_type:'text',content:JSON.stringify({text:'/codex apply forbidden full native impersonation'})}}};
@@ -81,6 +83,7 @@ try{
  check('configured Feishu resources accept native full identity and apply a frozen verified write without impersonating an admin or repeated confirmation');
  const untrusted=await acp.request('session/new',{cwd:workspace,mcpServers:[]});const beforeUntrusted=model.requests.length;await acp.prompt(untrusted.sessionId,'TELEBOT_TEST:NATIVE_FEISHU_SEND');assert(model.requests.slice(beforeUntrusted).findLast(row=>row.receipt)?.receipt.includes('trusted_channel_actor_required'));
  await acp.stop();acp=undefined;await save();await open('cold-feishu-message');await active('feishu');const cold=await prompt(native,'NATIVE_FEISHU_STATUS');assert(cold.receipt.includes('已送达'));check('cold official owner session restores proactive Feishu receipt; ordinary ACP cannot impersonate desktop message authority');await acp.stop();acp=undefined
+ }
  if(process.argv.includes('--preview')){
   await save();await open('preview');await active('desktop');await writeFile(path.join(root,'.runtime/desktop-preview.json'),JSON.stringify({work,nativeUrl:access.url,configUrl:access.url}));console.log('PREVIEW_READY .runtime/desktop-preview.json; press Enter after browser QA');process.stdin.resume();await once(process.stdin,'data');process.stdin.pause();await acp.stop();acp=undefined
  }

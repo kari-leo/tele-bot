@@ -11,6 +11,11 @@ export const fixtures = ['tests/fixtures/diagnostics']
 
 /** Resolve npm without passing paths or package specs through a command shell. */
 export function npmCli() {
+  const supplied = process.env.TELEBOT_NPM_CLI
+  if (supplied) {
+    if (!path.isAbsolute(supplied)) throw new Error('TELEBOT_NPM_CLI must be an absolute path')
+    return supplied
+  }
   const require = createRequire(import.meta.url)
   try { return require.resolve('npm/bin/npm-cli.js') } catch {
     return path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')

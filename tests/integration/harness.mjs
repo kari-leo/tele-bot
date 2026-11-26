@@ -16,6 +16,7 @@ import { verifyP0 } from '../support/p0-probes.mjs'
 
 const host = await officialHost()
 const p0 = process.argv.includes('--p0')
+const withoutFeishu = process.argv.includes('--without-feishu')
 const work = await mkdtemp(path.join(tmpdir(), 'telebot-acp-'))
 const home = path.join(work, 'home')
 const env = verificationEnvironment(home)
@@ -50,6 +51,7 @@ let mock
 let acp
 try {
   const manifest = await checkArtifacts(); evidence.artifacts = manifest.packages
+  const installable = manifest.packages.filter(entry => !withoutFeishu || entry.name !== '@telebot/feishu')
   for (const name of ['@telebot/core', '@telebot/diagnostics']) {
     assert(manifest.packages.some(entry => entry.name === name), 'Pack with --fixtures before verification')
   }
@@ -57,7 +59,7 @@ try {
   await command(['--profile', profile, '--from-default-profile', 'acp', '--dump-config'])
   const artifacts = path.join(work, 'artifacts')
   await mkdir(artifacts)
-  for (const entry of manifest.packages) {
+  for (const entry of installable) {
     const destination = path.join(artifacts, entry.filename)
     await cp(path.join(root, 'dist', entry.filename), destination)
     await command(['plugin', '--profile', profile, 'add', `file:${destination.replaceAll('\\', '/')}`])
@@ -65,9 +67,10 @@ try {
   const resolver = createRequire(path.join(profileDir, 'package.json'))
   const installedCore = await realpath(resolver.resolve('@telebot/core'))
   const installedFixture = await realpath(resolver.resolve('@telebot/diagnostics'))
-  assert(!installedCore.startsWith(await realpath(root)))
-  assert(!installedFixture.startsWith(await realpath(root)))
-  check('tarballs installed through the official plugin manager outside the repository')
+  const installedModules = await realpath(path.join(profileDir, 'node_modules'))
+  assert(installedCore.startsWith(installedModules + path.sep))
+  assert(installedFixture.startsWith(installedModules + path.sep))
+  check('tarballs installed through the official plugin manager in an isolated profile')
 
   const incompatible = path.join(work, 'incompatible')
   await mkdir(incompatible)
@@ -211,7 +214,7 @@ try {
     await rename(`${artifacts}.unavailable`, artifacts)
   }
 
-  for (const entry of [...manifest.packages].reverse().filter(entry => !['@telebot/core', '@telebot/diagnostics'].includes(entry.name))) await command(['plugin', '--profile', profile, 'remove', entry.name])
+  for (const entry of [...installable].reverse().filter(entry => !['@telebot/core', '@telebot/diagnostics'].includes(entry.name))) await command(['plugin', '--profile', profile, 'remove', entry.name])
   await command(['plugin', '--profile', profile, 'remove', '@telebot/diagnostics'])
   await command(['plugin', '--profile', profile, 'remove', '@telebot/core'])
   const afterRemoval = JSON.parse(await readFile(path.join(profileDir, 'package.json'), 'utf8'))

@@ -16,14 +16,15 @@ pnpm verify --module core --module automation --local
 “外部官方隔离安装”指使用仓库外独立安装的官方发行版，并为每次验收创建临时 home/profile；模型与飞书平台由 loopback mock 提供，不导入生产凭据。ACP 验证官方 Agent Client Protocol 入口，Web 验证官方 Web profile 的插件接线和会话接口；成功验收后清理临时环境。日常领域/客户端迭代可用 `--local` 跳过安装层，飞书宿主接线改动的最终验收按本仓库约定保留 ACP 与 Web 两条渠道检查。
 
 ```powershell
-$env:TELEBOT_DSH_INSTALL = 'D:/files_data/windborne/dsh-runtime/official/dsh-0.2.2-rc.3'
+$env:TELEBOT_DSH_INSTALL = 'C:/tools/DSH Desktop/resources/app'
+pnpm verify --gate harness-native --gate desktop-native --installed
 pnpm verify --module feishu-business --installed
 pnpm verify --module automation
 # 仅显式发行或兼容升级：
 pnpm verify --release
 ```
 
-安装层使用仓库外官方发行，不用源码 workspace。缺运行时时在 D 盘创建固定版本 npm prefix，版本见 [compatibility.json](../tooling/compatibility.json)。优先复用现有安装/缓存，结束后核实无引用和进程再清理临时安装，不删正式 profile、release 或数据。
+安装层接受仓库外的官方 npm 安装前缀或桌面发行包的 `resources/app`。`harness-native` 和 `desktop-native` 用于跳过飞书安装与场景，保留 ACP 和原生业务验收。常规及完整发行验证仍包含飞书场景。无 D 盘时可通过环境脚本的 `-RuntimeRoot` 指定隔离目录。若桌面附带的 Node 没有 npm，可将 `TELEBOT_NPM_CLI` 指向独立安装的 `npm/bin/npm-cli.js` 的绝对路径。
 
 检查构建/打包一次、带 --fixtures 验证归档闭包，再由官方 manager 安装；使用隔离 home、ACP v1、loopback 模型/平台，不继承生产密钥。ACP 不替代命令注册表、所有者 RPC 或业务授权。settings 覆盖普通/桌面端口生命周期，feishu 选择 ACP/Web 渠道。
 

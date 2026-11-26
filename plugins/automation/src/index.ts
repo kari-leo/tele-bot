@@ -26,7 +26,10 @@ export const inject=['telebotCore','tools','schedule','agents','sessionPersisten
 // allowedRoots is a hidden legacy field, accepted for saved-config compatibility and ignored.
 export interface Config {configDirectory:string;dataDirectory:string;adminUserIds:string[];allowedRoots:string[];timeZone:string;graceMs:number;executionTimeoutMs:number;provider:string;model:string}
 export const Config=z.object({configDirectory:z.string().default(''),dataDirectory:z.string().default(''),adminUserIds:z.array(z.string()).default([]),allowedRoots:z.array(z.string()).default([]),timeZone:z.string().default('Asia/Shanghai'),graceMs:z.number().min(0).max(3600000).default(300000),executionTimeoutMs:z.number().min(1000).max(1200000).default(1200000),provider:z.string().default(''),model:z.string().default('')})
-const wake=(row:ScheduleCatalogEntry):Wake=>{const {target,status,lastDelivery,involvedSessionIds,executionActive,deliveryFloorEndsAt,createdAt,updatedAt,...record}=row;return{id:row.id,sessionId:target.kind==='session'?target.sessionId:'',scheduledAt:row.scheduledAt,status:status==='active'?'active':'inactive',fingerprint:JSON.stringify(Object.fromEntries(Object.entries({...record,...(status==='paused'?{paused:true}:{})}).sort(([a],[b])=>a.localeCompare(b))))}}
+const wake = ({ sessionId, status, lastDelivery: _lastDelivery, ...record }: ScheduleCatalogEntry): Wake => ({
+  id: record.id, sessionId, scheduledAt: record.scheduledAt, status,
+  fingerprint: JSON.stringify(Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)))),
+})
 async function start(ctx:Context,config:Config,setBusy:(busy:()=>boolean)=>void){
   if (!(ctx.telebotCore instanceof TelebotCore)) throw new Error('core_identity_mismatch')
   const directory=config.dataDirectory||path.join(resolveDshHome(),'plugins',name);await mkdir(directory,{recursive:true,mode:0o700})
@@ -43,9 +46,24 @@ async function start(ctx:Context,config:Config,setBusy:(busy:()=>boolean)=>void)
   ctx.tools.register(defineTool({name:'telebot_task_receipt',description:'Acknowledge wake only; no business execution or external effects.',parameters:{},output:{schema:{type:'object',properties:{received:{type:'boolean',required:true}},additionalProperties:false},render:()=>[{type:'text',text:'Wake received.'}]},async execute(){return{received:true}}}))
   service=new AutomationService(path.join(directory,'automation.sqlite'),config,{
     catalog:async()=> (await ctx.schedule.catalog()).map(wake),
-    async create(session,planned,title){await receiptAgent(session);const record=await ctx.schedule.create({title,prompt:'Acknowledge the wake only. Do not execute business actions.',target:{kind:'session',sessionId:SessionId(session)},timing:Date.parse(planned)>Date.now()+1000?{kind:'at',at:planned}:{kind:'after',after_seconds:1}},SessionId(session));return wake(record)},
-    async history(row){const history=await ctx.schedule.history({id:ScheduleId(row.id),limit:100});if(!('records'in history))throw new Error('wake_history_unavailable');return history.records.filter(receipt=>receipt.targetSessionId===row.sessionId)},
-    async delete(row){const current=await ctx.schedule.view({id:ScheduleId(row.id)});if('code'in current){if(current.code==='schedule_not_found')return;throw new Error(current.code)}if(current.target.kind!=='session'||current.target.sessionId!==row.sessionId||wake(current).fingerprint!==row.fingerprint)throw new Error('official_wake_changed_or_deleted');const result=await ctx.schedule.edit({id:ScheduleId(row.id),action:'delete',expectedUpdatedAt:current.updatedAt},SessionId(row.sessionId));if('code'in result&&result.code!=='schedule_not_found')throw new Error(result.code)},
+    async create(session, planned, title) {
+      await receiptAgent(session)
+      const sessionId = SessionId(session)
+      const timing = Date.parse(planned) > Date.now() + 1000 ? { at: planned } : { after_seconds: 1 }
+      const record = await ctx.schedule.create(sessionId, { title, prompt: 'Acknowledge the wake only. Do not execute business actions.', ...timing })
+      return wake({ ...record, sessionId, status: 'active' })
+    },
+    async history(row) {
+      const history = await ctx.schedule.history({ sessionId: SessionId(row.sessionId), id: ScheduleId(row.id), limit: 100 })
+      if (!('records' in history)) throw new Error('wake_history_unavailable')
+      return history.records
+    },
+    async delete(row) {
+      const current = (await ctx.schedule.catalog()).find(entry => entry.id === row.id)
+      if (!current) return
+      if (current.sessionId !== row.sessionId || wake(current).fingerprint !== row.fingerprint) throw new Error('official_wake_changed_or_deleted')
+      await ctx.schedule.delete({ sessionId: SessionId(row.sessionId), id: ScheduleId(row.id) })
+    },
   },{available:name=>ctx.telebotCore.taskExecutorAvailable(name),execute:(name,input)=>ctx.telebotCore.executeTask(name,input),deliver:(id,actor,result)=>ctx.telebotCore.deliver({id,actor,result}),status:(actor,receipt)=>ctx.telebotCore.deliveryStatus(actor,receipt),retry:(actor,receipt)=>ctx.telebotCore.retryDelivery(actor,receipt)})
   setBusy(()=>service.busy())
   const unregister=ctx.telebotCore.registerFeature('schedule',request=>service.command(request.actor,request.text,AbortSignal.any([request.signal,lifetime.signal]),request.id))

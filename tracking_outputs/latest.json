@@ -1,4 +1,92 @@
 {
+  "dshCompatibility20261126": {
+    "from": "0.2.2-rc.3",
+    "to": "0.2.1-rc.2",
+    "baseCommit": "ff60e0a",
+    "officialHost": "C:/tools/DSH Desktop/resources/app",
+    "platform": "win32",
+    "verification": {
+      "installedCommand": "pnpm verify --gate harness-native --gate desktop-native --installed",
+      "frozenLockfileInstall": "passed",
+      "peerDependencies": "passed",
+      "builtPackages": 8,
+      "artifactClosure": "passed",
+      "acpChecksPassed": 11,
+      "nativeOwnerChecksPassed": 15,
+      "modelLimitsChecksPassed": 2,
+      "modelSelectionRegression": "passed",
+      "automationLocalChecksPassed": 4,
+      "publishingLocal": {
+        "passed": 1,
+        "failed": 1,
+        "failure": "Temporary bare repository Git file transport returned unknown. Official native Shell with a loopback HTTP repository passed."
+      },
+      "feishu": "build_and_archive_only",
+      "realFeishuMessagesSent": 0,
+      "paidModelCalls": 0,
+      "productionProfileModified": false,
+      "remoteGitWrites": 0,
+      "runtimeRoot": ".runtime/compatibility"
+    },
+    "archives": [
+      {
+        "name": "@telebot/core",
+        "version": "0.1.0",
+        "filename": "telebot-core-0.1.0.tgz",
+        "sha256": "d6a6f500bcb63a50f4ee842414c050ca1e0bf5f98eb1cb8178f81ee4a6a43b1d",
+        "fixture": false
+      },
+      {
+        "name": "@telebot/desktop",
+        "version": "0.1.0",
+        "filename": "telebot-desktop-0.1.0.tgz",
+        "sha256": "bf239cb7e9bc9ab43178e17d2ad1d2bc246e99ad8cd1f85f81011ec399980d26",
+        "fixture": false
+      },
+      {
+        "name": "@telebot/feishu",
+        "version": "0.1.0",
+        "filename": "telebot-feishu-0.1.0.tgz",
+        "sha256": "78c977a965033f0de1e4c0d7f7fa456eeb5b15796ba5ddca2f7cc1743b49027d",
+        "fixture": false
+      },
+      {
+        "name": "@telebot/codex",
+        "version": "0.1.0",
+        "filename": "telebot-codex-0.1.0.tgz",
+        "sha256": "0ac2c10c5f8a0b6c3edf18b2ecaf456e589f7429651af4e44cf6b952af0cbfaf",
+        "fixture": false
+      },
+      {
+        "name": "@telebot/adviser",
+        "version": "0.1.0",
+        "filename": "telebot-adviser-0.1.0.tgz",
+        "sha256": "cff9fb82e2047631b7fcf68eecfc81352c13b83953774da9435ffd159052389f",
+        "fixture": false
+      },
+      {
+        "name": "@telebot/publishing",
+        "version": "0.1.0",
+        "filename": "telebot-publishing-0.1.0.tgz",
+        "sha256": "fb3d52ff99c7c1c6f006031dd42bee2b3d19ffdeec8b9487c114d4a24ee1b088",
+        "fixture": false
+      },
+      {
+        "name": "@telebot/automation",
+        "version": "0.1.0",
+        "filename": "telebot-automation-0.1.0.tgz",
+        "sha256": "2dfcba05f561bff96589f1735bf488343b279239d3f9273c40b303d721d0a180",
+        "fixture": false
+      },
+      {
+        "name": "@telebot/diagnostics",
+        "version": "0.1.0",
+        "filename": "telebot-diagnostics-0.1.0.tgz",
+        "sha256": "935b1206f755a2e80855d8951dccceddb07f0c0cee617f2534beaf7bea03dec5",
+        "fixture": true
+      }
+    ]
+  },
   "codexNewThreadModel20261125": {
     "state": "installed_and_verified",
     "setting": "model",
@@ -124,11 +212,11 @@
     "paidModelCalls": false,
     "resolvedBy": "feishuLocalFileReplies20261118"
   },
-  "assessedAt": "2026-11-18T03:17:12.195Z",
-  "branch": "codex/dsh-0.2.2-rc.3-compatibility",
-  "workingTreeCommitted": false,
-  "targetRuntime": "0.2.2-rc.3",
-  "development": "Local-file reply conversion implemented, officially isolated ACP/Web verified, and installed into the existing official 0.2.2-rc.3 desktop profile.",
+  "assessedAt": "2026-11-26",
+  "branch": "codex/dsh-0.2.1-rc.2-compatibility",
+  "workingTreeCommitted": true,
+  "targetRuntime": "0.2.1-rc.2",
+  "development": "Adapted the local branch to the installed official 0.2.1-rc.2 kernel and verified isolated non-Feishu entry points.",
   "codexContinuationReceipt20261107": {
     "requestAt": "2026-11-07T22:55:05.267+08:00",
     "turnCompletedAt": "2026-11-07T22:58:06.511+08:00",

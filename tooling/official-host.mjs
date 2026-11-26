@@ -11,7 +11,7 @@ function inside(parent, child) {
 /** Resolve an explicit, independently installed official release, never the repository's peers. */
 export async function officialHost(install = process.env.TELEBOT_DSH_INSTALL) {
   if (!install || !path.isAbsolute(install)) {
-    throw new Error('Set TELEBOT_DSH_INSTALL to the absolute external npm installation prefix. See docs/installation.md.')
+    throw new Error('Set TELEBOT_DSH_INSTALL to the absolute external npm prefix or official Desktop resources/app directory. See docs/installation.md.')
   }
   const sourceRoot = await realpath(root)
   const installRoot = await realpath(install)

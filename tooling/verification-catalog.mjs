@@ -30,6 +30,7 @@ export function selectTests(names){
 export const gates={
   'model-limits':{file:'model-limits'},
   harness:{file:'harness'},p0:{file:'harness',args:['--p0']},
+  'harness-native':{file:'harness',args:['--without-feishu']},
   'feishu-acp':{file:'feishu'},'feishu-web':{file:'feishu',args:['--web']},
   'resources-acp':{file:'feishu',args:['--resources']},'resources-web':{file:'feishu',args:['--resources','--web']},
   'progress-acp':{file:'feishu',args:['--progress']},'progress-web':{file:'feishu',args:['--progress','--web']},
@@ -37,5 +38,6 @@ export const gates={
   settings:{file:'settings'},'settings-desktop':{file:'settings',args:['--desktop']},
   composition:{file:'feishu',args:['--features']},'composition-web':{file:'feishu',args:['--features','--web']},
   desktop:{file:'desktop'},knowledge:{file:'knowledge'},'codex-native':{file:'codex'},
+  'desktop-native':{file:'desktop',args:['--without-feishu']},
   'messages-desktop':{file:'desktop',args:['--feishu-messages']},
 }

@@ -1,4 +1,4 @@
-import type { ChannelQuestion, CommandPort, ConversationCard, ConversationPort, ConversationSpec, FeaturePort } from '@telebot/core/contracts'
+import type { ChannelQuestion, CommandPort, ConversationCard, ConversationPort, ConversationResult, ConversationSpec, FeaturePort, TrustedActor } from '@telebot/core/contracts'
 
 export interface Actor { ids: string[]; privateChat?: boolean; authorizedUserId?: string; referenceMessageId?: string }
 export interface InputEvent {
@@ -7,9 +7,10 @@ export interface InputEvent {
   chatId: string
   threadId: string
   actor: Actor
-  kind: 'text' | 'status' | 'notice' | 'answer' | 'attachment' | 'confirmation' | 'interpretation' | 'codex-card'
+  kind: 'text' | 'status' | 'notice' | 'answer' | 'attachment' | 'confirmation' | 'interpretation' | 'codex-card' | 'wiki-confirmation'
   text: string
   actionToken?: string
+  wikiDecision?: 'confirm' | 'cancel'
   /** Set only by the trusted interaction router, never decoded from webhook text. */
   targetSessionId?: string
   originalText?: string
@@ -57,6 +58,12 @@ export type DeliveryResult =
   | { status: 'failed' | 'unknown'; code: string }
 export interface DeliveryPort { send(message: Outbound,onUploaded?:(key:string)=>void): Promise<DeliveryResult> }
 export interface AcceptResult { accepted: boolean; duplicate?: boolean; rejected?: boolean; full?: boolean; expired?: boolean }
+export interface WikiConfirmation { operationToken: string; summary: string; expiresAt: number; title?: string }
+export interface WikiConfirmationPort {
+  cards(actor: TrustedActor): readonly WikiConfirmation[]
+  hasPending(actor: TrustedActor): boolean
+  decide(actor: TrustedActor, operationToken: string, decision: 'confirm' | 'cancel', signal: AbortSignal): Promise<ConversationResult>
+}
 export interface ChannelRepository {
   actorFor?(event:InputEvent,settings:ChannelSettings):import('@telebot/core/contracts').TrustedActor|undefined
   accept(event: InputEvent, settings: ChannelSettings): AcceptResult
@@ -69,7 +76,7 @@ export interface ChannelRepository {
   continuation?(entry:InboxEntry):ConversationSpec
   currentSpec?(sessionKey:string):ConversationSpec
   commitContinuation?(entry:InboxEntry,spec:ConversationSpec):void
-  finish(entry: InboxEntry, state: string, outputs: readonly Pick<Outbound, 'msgType' | 'content'>[], card?: { text: string; view: ConversationCard }): void
+  finish(entry: InboxEntry, state: string, outputs: readonly Pick<Outbound, 'msgType' | 'content'>[], card?: { text: string; view: ConversationCard }, wikiCards?: readonly WikiConfirmation[]): void
   isCodexCardReply?(event: InputEvent, settings: ChannelSettings): boolean
   markMapped(id: string): void
   updateMapping(entry: InboxEntry, spec: ConversationSpec): void
@@ -90,6 +97,7 @@ export interface ChannelPorts {
   agent: ConversationPort; repository: ChannelRepository; delivery: DeliveryPort
   commands?: CommandPort; workspace?: WorkspacePort
   features?: FeaturePort
+  wikiConfirmations?: WikiConfirmationPort
   files?: { receive(entry: InboxEntry): Promise<void>; forMessage(entry: InboxEntry): Promise<import('@telebot/core/contracts').IncomingFile[]>; outbound(entry: InboxEntry, filename: string, options?: { reference: true }): Promise<string> }
   reminders?: { command(entry: InboxEntry): Promise<string> }
 }

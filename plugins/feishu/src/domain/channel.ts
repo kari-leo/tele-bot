@@ -1,8 +1,14 @@
 import type { ChannelPorts, ChannelSettings, InboxEntry, InputEvent } from './types.js'
 import { channelCommand } from './commands.js'
 import { baseManagementCommand } from '../business/domain/base-links.js'
+import { resourceRegistrationCommand } from '../business/domain/resource-links.js'
 import { composeReply, posts, progressText } from './replies.js'
 import type { ConversationResult } from '@telebot/core/contracts'
+
+function wikiActor(entry: InboxEntry): import('@telebot/core/contracts').TrustedActor {
+  return { userId: entry.actor.authorizedUserId ?? entry.actor.ids[0], chatId: entry.chatId, sessionId: entry.spec.id,
+    cwd: entry.spec.cwd, origin: 'feishu', privateChat: Boolean(entry.actor.privateChat), sourceId: entry.id, threadId: entry.threadId }
+}
 
 function confirmationCards(text:string,status:string){
   return posts(text).map(post=>({msgType:'interactive' as const,content:JSON.stringify({
@@ -29,10 +35,13 @@ export class FeishuChannel {
     if (this.stopping) throw new Error('channel_stopping')
     if (this.admissionHolds) throw new Error('channel_reconfiguring')
     const cardReply = this.ports.repository.isCodexCardReply?.(event, this.config)
-    const management = event.kind === 'text'&&!cardReply ? baseManagementCommand(event.text) : undefined
+    const management = event.kind === 'text'&&!cardReply ? resourceRegistrationCommand(event.text) ?? baseManagementCommand(event.text) : undefined
     const actor=event.kind==='text'&&!event.text.startsWith('/')&&!cardReply&&!management?this.ports.repository.actorFor?.(event,this.config):undefined
     const route=actor?this.ports.features?.routeInput?.(actor,event.text,true):undefined
-    const input=route?{...event,originalText:event.text,kind:route.kind,text:route.text,targetSessionId:route.sessionId}:management?{...event,originalText:event.text,text:management}:event
+    const wikiReply = (!route || route.kind === 'notice') && actor && /^(?:确认|确定|同意|确认执行|确认修改|确认提交|确认按预览执行|取消|取消操作|取消修改|confirm|cancel)[！!。\s]*$/i.test(event.text)
+      && this.ports.wikiConfirmations?.hasPending(actor)
+    const input=wikiReply?{...event,originalText:event.text,kind:'notice' as const,text:'请在对应的确认卡片上选择「确认执行」或「取消」。'}
+      :route?{...event,originalText:event.text,kind:route.kind,text:route.text,targetSessionId:route.sessionId}:management?{...event,originalText:event.text,text:management}:event
     const result = this.ports.repository.accept(input, this.config)
     if(route?.kind==='interpretation'&&(!result.accepted||result.duplicate))this.ports.features?.releaseInput?.(route.text)
     if (result.accepted && !result.duplicate) this.wake()
@@ -73,7 +82,10 @@ export class FeishuChannel {
     for (const entry of this.ports.repository.running()) {
       if (this.stopping) return
       if(entry.state==='waiting'){this.ports.repository.finish(entry,'cancelled',posts('上次未回答的询问已随重启失效，没有自动执行或重放。请需要时重新提出。'));continue}
-      if(entry.kind==='confirmation'){this.ports.repository.finish(entry,'unknown',posts('上次确认的执行状态未核实，没有自动重放。请先检查对应操作状态。'));continue}
+      if(entry.kind==='confirmation'||entry.kind==='wiki-confirmation'){
+        const text='上次确认的执行状态未核实，没有自动重放。请先检查对应操作状态。'
+        this.ports.repository.finish(entry,'unknown',entry.kind==='wiki-confirmation'?confirmationCards(text,'unknown'):posts(text));continue
+      }
       if(entry.kind==='interpretation'){this.ports.repository.finish(entry,'cancelled',posts('上次尚未完成的意图解析已随重启失效，没有自动执行。请重新回复你的意图。'));continue}
       if (entry.kind !== 'text' || ['/stop', '/help'].includes(entry.text)) { await this.process(entry); continue }
       if (entry.text.startsWith('/')) {
@@ -103,7 +115,8 @@ export class FeishuChannel {
   private async finishResult(entry: InboxEntry, result: ConversationResult, confirmation = false) {
     const reply = await composeReply(entry, result, this.ports.files, confirmation ? result.status : undefined)
     const card = result.card && entry.actor.privateChat && /^\/codex\b/.test(entry.text) ? { text: reply.text, view: result.card } : undefined
-    this.ports.repository.finish(entry, result.status, card ? reply.outputs.filter(output => output.msgType !== 'post') : reply.outputs, card)
+    const wikiCards = this.ports.wikiConfirmations?.cards(wikiActor(entry))
+    this.ports.repository.finish(entry, result.status, card ? reply.outputs.filter(output => output.msgType !== 'post') : reply.outputs, card, wikiCards)
     return reply.text
   }
 
@@ -131,6 +144,18 @@ export class FeishuChannel {
           const route=await this.ports.features.resolveInput({userId:entry.actor.authorizedUserId??entry.actor.ids[0],chatId:entry.chatId,threadId:entry.threadId,sessionId:entry.spec.id,cwd:entry.spec.cwd,privateChat:Boolean(entry.actor.privateChat),origin:'feishu'},entry.text,entry.spec,AbortSignal.timeout(60000))
           this.ports.repository.reroute(entry,route)
         }finally{this.controlling.delete(entry.spec.id)}
+      }
+      else if (entry.kind === 'wiki-confirmation') {
+        this.controlling.add(entry.spec.id)
+        try {
+          const [decision, token] = entry.text.split(' ', 2)
+          const result = (decision === 'confirm' || decision === 'cancel') && token
+            ? await this.ports.wikiConfirmations?.decide(wikiActor(entry), token, decision, AbortSignal.timeout(120000))
+            : undefined
+          const receipt = result ?? { status: 'failed' as const, text: '此知识库确认已失效。' }
+          await this.rememberResult(entry, receipt.text)
+          await this.finishResult(entry, receipt, true)
+        } finally { this.controlling.delete(entry.spec.id) }
       }
       else if(entry.kind==='confirmation'){
         if(this.controlling.has(entry.spec.id)){this.ports.repository.finish(entry,'failed',posts('已有操作执行中，请完成后再次确认。'));return}

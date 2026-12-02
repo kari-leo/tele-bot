@@ -1,10 +1,10 @@
 /** HTTP transport: fixed official origin, no redirects, no identity fallback. */
 import { setTimeout as delay } from 'node:timers/promises'
 export type Json = Record<string, any>
-export interface ApiDiagnostic { method:string; route:string; failure:string; attempts:number; elapsedMs:number; status?:number; transportCode?:string }
+export interface ApiDiagnostic { method:string; route:string; failure:string; attempts:number; elapsedMs:number; status?:number; apiCode?:number; transportCode?:string }
 export class ApiFailure extends Error {
   constructor(readonly outcome: 'failed' | 'unknown', readonly code: string,readonly diagnostic?:ApiDiagnostic,readonly retryable=false) {
-    super(code+(diagnostic?`: ${diagnostic.method} ${diagnostic.route}; ${diagnostic.failure}; attempts=${diagnostic.attempts}; elapsedMs=${diagnostic.elapsedMs}`+(diagnostic.transportCode?`; transport=${diagnostic.transportCode}`:'')+(outcome==='unknown'?'; verify remote state before any new write':'') : ''))
+    super(code+(diagnostic?`: ${diagnostic.method} ${diagnostic.route}; ${diagnostic.failure}; attempts=${diagnostic.attempts}; elapsedMs=${diagnostic.elapsedMs}`+(diagnostic.apiCode!==undefined?`; feishu_code=${diagnostic.apiCode}`:'')+(diagnostic.transportCode?`; transport=${diagnostic.transportCode}`:'')+(outcome==='unknown'?'; verify remote state before any new write':'') : ''))
   }
 }
 export function origin(value: string): string {
@@ -13,6 +13,30 @@ export function origin(value: string): string {
     !((url.protocol === 'https:' && ['open.feishu.cn', 'open.larksuite.com'].includes(url.hostname)) ||
       (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)))) throw new Error('unsupported_feishu_origin')
   return url.origin
+}
+
+/** Retain the numeric Feishu code without reflecting remote messages or large error bodies. */
+async function httpErrorCode(response: Response): Promise<number | undefined> {
+  if (response.status >= 500 || response.status === 429 || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    await response.body?.cancel().catch(() => {})
+    return
+  }
+  const reader = response.body?.getReader()
+  if (!reader) return
+  const decoder = new TextDecoder()
+  let body = '', bytes = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > 16384) return
+      body += decoder.decode(value, { stream: true })
+    }
+    const { code } = JSON.parse(body + decoder.decode())
+    if (Number.isSafeInteger(code) && code > 0) return code
+  } catch { /* Retain the HTTP status if the error body is malformed or unavailable. */ }
+  finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
 }
 export class FeishuHttp {
   private readonly readAttempts:number
@@ -23,7 +47,8 @@ export class FeishuHttp {
   }
   async request(method: string, route: string, body?: unknown, signal?: AbortSignal, write = method !== 'GET'): Promise<Json> {
     if (!route.startsWith('/open-apis/') || route.includes('..') || route.includes('://')) throw new Error('invalid_api_route')
-    const started=Date.now(),safeRoute=route.split('?')[0].replace(/\/(apps|tables|records|calendars|events|tasks|documents|files|spaces)\/[^/]+/g,'/$1/:id')
+    const started=Date.now(), apiPath=route.split('?')[0]
+    const safeRoute=apiPath==='/open-apis/wiki/v2/spaces/get_node'?apiPath:apiPath.replace(/\/(apps|tables|records|calendars|events|tasks|documents|blocks|files|spaces|nodes|whiteboards)\/[^/]+/g,'/$1/:id')
     const diagnostic=(failure:string,attempts:number,extra:Partial<ApiDiagnostic>={}):ApiDiagnostic=>({method,route:safeRoute,failure,attempts,elapsedMs:Date.now()-started,...extra})
     const cancelled=(attempts:number)=>new ApiFailure('failed',write?'write_cancelled':'read_cancelled',diagnostic('cancelled',attempts))
     if(signal?.aborted)throw cancelled(0)
@@ -39,8 +64,8 @@ export class FeishuHttp {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
         if(!response.ok){
-          await response.body?.cancel().catch(()=>{})
-          throw new ApiFailure(write&&response.status>=500?'unknown':'failed',`http_${response.status}`,diagnostic('http',attempt,{status:response.status}),response.status===429||response.status>=500)
+          const apiCode = await httpErrorCode(response)
+          throw new ApiFailure(write&&response.status>=500?'unknown':'failed',`http_${response.status}`,diagnostic('http',attempt,{status:response.status,...(apiCode!==undefined?{apiCode}:{})}),response.status===429||response.status>=500)
         }
         decoding=true
         const value = await response.json() as Json

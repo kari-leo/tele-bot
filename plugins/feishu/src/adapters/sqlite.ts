@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
-import type { AcceptResult, ChannelRepository, ChannelSettings, DeliveryResult, InboxEntry, InputEvent, Outbound } from '../domain/types.js'
+import type { AcceptResult, ChannelRepository, ChannelSettings, DeliveryResult, InboxEntry, InputEvent, Outbound, WikiConfirmation } from '../domain/types.js'
 import type { ChannelQuestion, ConversationSpec, TrustedActor } from '@telebot/core/contracts'
 import type { MessageTarget, MessageReceipt } from '../domain/messages.js'
 import { posts, type Output } from '../domain/replies.js'
@@ -41,6 +41,8 @@ export class SqliteChannelRepository implements ChannelRepository {
           chat_id TEXT NOT NULL, thread_id TEXT NOT NULL, message_id TEXT, expires INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS codex_card_commands (
           token TEXT PRIMARY KEY REFERENCES actions(token), kind TEXT NOT NULL, command TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS wiki_card_actions (
+          token TEXT PRIMARY KEY REFERENCES actions(token), operation_token TEXT NOT NULL UNIQUE, outbox_id TEXT NOT NULL UNIQUE REFERENCES outbox(id));
         CREATE TABLE IF NOT EXISTS external_delivery(id TEXT PRIMARY KEY,digest TEXT NOT NULL,outbox_ids TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS model_messages(id TEXT PRIMARY KEY,request_key TEXT NOT NULL UNIQUE,owner TEXT NOT NULL,digest TEXT NOT NULL,chat_id TEXT NOT NULL,thread_id TEXT NOT NULL,outbox_ids TEXT NOT NULL);
       `)
@@ -105,7 +107,7 @@ export class SqliteChannelRepository implements ChannelRepository {
     return later.some(row => row.kind === 'attachment' || !String(row.text).startsWith('/') || /^\/(?:new|reset|cd)(?:\s|$)/.test(String(row.text)))
   }
   accept(original: InputEvent, settings: ChannelSettings): AcceptResult {
-    if (original.kind === 'codex-card' && !original.actionToken) return { accepted: false, rejected: true }
+    if (['codex-card','wiki-confirmation'].includes(original.kind) && !original.actionToken) return { accepted: false, rejected: true }
     if (!original.actor.ids.some(id => settings.adminUserIds.includes(id))) return { accepted: false, rejected: true }
     if (settings.allowedChatIds?.length && !settings.allowedChatIds.includes(original.chatId)) return { accepted: false, rejected: true }
     return this.transaction(() => {
@@ -118,8 +120,16 @@ export class SqliteChannelRepository implements ChannelRepository {
         action = this.db.prepare('SELECT * FROM actions WHERE token=?').get(event.actionToken) as Row | undefined
         if (!action || action.chat_id !== event.chatId || action.message_id !== event.messageId ||
           !(JSON.parse(String(action.actor)) as string[]).some(id => event.actor.ids.includes(id))) return { accepted: false, rejected: true }
+        const wiki = this.db.prepare('SELECT operation_token FROM wiki_card_actions WHERE token=?').get(event.actionToken)
         const card = this.db.prepare('SELECT kind,command FROM codex_card_commands WHERE token=?').get(event.actionToken)
-        if (card || event.kind === 'codex-card') {
+        if (wiki || event.kind === 'wiki-confirmation') {
+          if (!wiki || event.kind !== 'wiki-confirmation' || (event.wikiDecision !== 'confirm' && event.wikiDecision !== 'cancel')) return { accepted: false, rejected: true }
+          if (Number(action.expires) <= Date.now()) return { accepted: false, expired: true }
+          const [owner] = JSON.parse(String(action.actor)) as string[]
+          if (!settings.adminUserIds.includes(owner)) return { accepted: false, rejected: true }
+          event = { ...event, text: event.wikiDecision + ' ' + wiki.operation_token, originalText: event.wikiDecision === 'confirm' ? '点击确认执行' : '点击取消',
+            actor: { ...event.actor, authorizedUserId: owner } }
+        } else if (card || event.kind === 'codex-card') {
           const sourceSeq = this.codexCardOwner(action, event)
           if (card?.kind !== 'button' || event.kind !== 'codex-card' || sourceSeq === undefined) return { accepted: false, rejected: true }
           if (this.codexCardExpired(action, sourceSeq)) return { accepted: false, expired: true }
@@ -213,6 +223,7 @@ export class SqliteChannelRepository implements ChannelRepository {
         return batch
       }
       const row = rows.find(item => {
+        if (item.kind === 'wiki-confirmation') return !excluded.includes(this.entry(item).spec.id)
         const control = item.kind !== 'text' || String(item.text).startsWith('/')
         if (control) return true
         if (controlsOnly || excluded.includes(String(item.session_id))) return false
@@ -223,7 +234,7 @@ export class SqliteChannelRepository implements ChannelRepository {
         const prior=this.db.prepare("SELECT * FROM inbox WHERE session_key=? AND seq<? AND state IN ('pending','running','waiting','unknown')").all(item.session_key!,item.seq!) as Row[]
         return !prior.some(row=>{
           const spec=this.entry(row).spec
-          const nonBlockingUnknown = row.state === 'unknown' && (['confirmation','notice','answer'].includes(String(row.kind)) || readOnlyCodexCommand.test(String(row.text)))
+          const nonBlockingUnknown = row.state === 'unknown' && (['confirmation','wiki-confirmation','notice','answer'].includes(String(row.kind)) || readOnlyCodexCommand.test(String(row.text)))
           return spec.id===item.session_id&&!waiting.includes(spec.id)&&!nonBlockingUnknown
         })
       })
@@ -271,11 +282,12 @@ export class SqliteChannelRepository implements ChannelRepository {
       if (result.changes !== 1) throw new Error('channel_mapping_changed')
     })
   }
-  finish(entry: InboxEntry, state: string, outputs: readonly Pick<Outbound, 'msgType' | 'content'>[], card?: { text: string; view: import('@telebot/core/contracts').ConversationCard }): void {
+  finish(entry: InboxEntry, state: string, outputs: readonly Pick<Outbound, 'msgType' | 'content'>[], card?: { text: string; view: import('@telebot/core/contracts').ConversationCard }, wikiCards: readonly WikiConfirmation[] = []): void {
     this.transaction(() => {
       this.owned()
       const current = this.db.prepare('SELECT state FROM inbox WHERE id=?').get(entry.id) as Row
       if (!['running','waiting'].includes(String(current.state))) return
+      for (const wiki of wikiCards) this.enqueueWikiCard(entry, wiki)
       if (card) outputs = [this.codexCard(entry, card.text, card.view), ...outputs]
       const progress=this.db.prepare("SELECT * FROM outbox WHERE inbox_id=? AND purpose='progress' ORDER BY seq LIMIT 1").get(entry.id) as Row|undefined
       this.db.prepare("UPDATE outbox SET state='superseded' WHERE inbox_id=? AND purpose='progress-update' AND state='pending'").run(entry.id)
@@ -301,6 +313,21 @@ export class SqliteChannelRepository implements ChannelRepository {
         this.db.prepare("UPDATE input_context SET continuation='' WHERE inbox_id=?").run(entry.id)
       }
     })
+  }
+  private enqueueWikiCard(entry: InboxEntry, view: WikiConfirmation) {
+    const owner = entry.actor.authorizedUserId
+    if (!owner || view.expiresAt <= Date.now() || this.db.prepare('SELECT 1 FROM wiki_card_actions WHERE operation_token=?').get(view.operationToken)) return
+    const token = randomUUID()
+    const button = (label: string, decision: 'confirm' | 'cancel') => ({ tag: 'button', type: decision === 'confirm' ? 'primary' : 'default',
+      text: { tag: 'plain_text', content: label }, value: { action: 'telebot.wiki-confirmation', token, decision } })
+    const content = JSON.stringify({ header: { title: { tag: 'plain_text', content: view.title ?? '知识库操作确认' }, template: 'blue' }, elements: [
+      { tag: 'div', text: { tag: 'plain_text', content: view.summary } },
+      { tag: 'action', actions: [button('确认执行', 'confirm'), button('取消', 'cancel')] },
+    ] })
+    const outboxId = this.insert(entry, { msgType: 'interactive', content }, 'wiki-confirmation')
+    this.db.prepare('INSERT INTO actions (token,inbox_id,session_key,actor,chat_id,thread_id,expires) VALUES(?,?,?,?,?,?,?)')
+      .run(token, entry.id, entry.sessionKey, JSON.stringify([owner]), entry.chatId, entry.threadId, view.expiresAt)
+    this.db.prepare('INSERT INTO wiki_card_actions VALUES(?,?,?)').run(token, view.operationToken, outboxId)
   }
   private codexCard(entry: InboxEntry, text: string, view: import('@telebot/core/contracts').ConversationCard): Pick<Outbound, 'msgType' | 'content'> {
     const issue = (kind: 'button' | 'reply', command: string, minutes: number) => {
@@ -453,6 +480,7 @@ export class SqliteChannelRepository implements ChannelRepository {
           AND ((o.purpose LIKE 'proactive:%' AND p.purpose=o.purpose) OR (o.purpose NOT LIKE 'proactive:%' AND p.purpose NOT LIKE 'proactive:%'))
           AND p.state!='superseded' AND p.purpose NOT IN ('progress','progress-update')
           AND NOT(p.msg_type IN ('image','file') AND p.state IN ('failed','unknown'))
+          AND NOT(p.purpose='wiki-confirmation' AND p.state IN ('failed','unknown'))
           AND NOT(p.msg_type='interactive' AND json_extract(p.content,'$.header.title.content')='执行进度')) ORDER BY seq LIMIT 1`).get(now) as Row | undefined
       if (!row) return undefined
       if(row.purpose==='progress-update'||row.purpose==='reply'){
@@ -477,7 +505,12 @@ export class SqliteChannelRepository implements ChannelRepository {
       const state = result.status === 'retry' ? (message.attempts < maxAttempts ? 'pending' : 'failed') : result.status
       this.db.prepare('UPDATE outbox SET state=?,next_at=?,remote_id=?,error_code=? WHERE id=?').run(
         state, retryAt, result.status === 'sent' ? result.messageId : null, result.status === 'sent' ? null : result.code, message.id)
-      if (result.status === 'sent'&&message.msgType==='interactive') this.db.prepare(`UPDATE actions SET message_id=? WHERE inbox_id=(SELECT inbox_id FROM outbox WHERE id=?) AND message_id IS NULL`).run(result.messageId, message.id)
+      if (result.status === 'sent' && message.msgType === 'interactive') {
+        const wiki = this.db.prepare('SELECT token FROM wiki_card_actions WHERE outbox_id=?').get(message.id) as Row | undefined
+        if (wiki) this.db.prepare('UPDATE actions SET message_id=? WHERE token=? AND message_id IS NULL').run(result.messageId, wiki.token!)
+        else this.db.prepare(`UPDATE actions SET message_id=? WHERE inbox_id=(SELECT inbox_id FROM outbox WHERE id=?) AND message_id IS NULL
+          AND NOT EXISTS(SELECT 1 FROM wiki_card_actions w WHERE w.token=actions.token)`).run(result.messageId, message.id)
+      }
     })
   }
   recoverDeliveries(): void { this.db.prepare("UPDATE outbox SET state='unknown',error_code='process_stopped_during_send' WHERE state='sending'").run() }

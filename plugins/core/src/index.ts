@@ -29,7 +29,7 @@ export class TelebotCore extends Service {
   private readonly actors = new Map<string, TrustedActor>()
   private readonly actorProviders = new Map<TrustedActor['origin'], ActorProvider>()
   private readonly features = new Map<string, FeatureHandler>()
-  private readonly taskExecutors = new Map<string, TaskExecutor>()
+  private readonly taskExecutors = new Map<string, { execute: TaskExecutor; authorize?: (actor: TrustedActor) => Promise<void> }>()
   private readonly deliverySinks = new Map<string, (request: DeliveryRequest) => Promise<unknown>>()
   private readonly deliveryInspection = new Map<string, {status(actor:TrustedActor,receipt:unknown):unknown;retry(actor:TrustedActor,receipt:unknown):unknown}>()
   private readonly confirmations = new Map<string, ConfirmationProvider>()
@@ -148,17 +148,24 @@ export class TelebotCore extends Service {
     return{kind:'confirmation',text:decision.decision+' '+row.name+' '+row.token,sessionId:row.sessionId,continuation:decision.remainingText}
   }
   waitingSessions(){return this.interactions.waitingSessions()}
-  registerTaskExecutor(name: string, handler: TaskExecutor) {
+  registerTaskExecutor(name: string, execute: TaskExecutor, authorize?: (actor: TrustedActor) => Promise<void>) {
     if (this.taskExecutors.has(name)) throw new Error('task_executor_already_registered')
-    this.taskExecutors.set(name, handler)
-    return () => { if (this.taskExecutors.get(name) === handler) this.taskExecutors.delete(name) }
+    const executor = { execute, authorize }
+    this.taskExecutors.set(name, executor)
+    return () => { if (this.taskExecutors.get(name) === executor) this.taskExecutors.delete(name) }
   }
   taskExecutorAvailable(name: string) { return this.taskExecutors.has(name) }
+  async authorizeTask(name: string, actor: TrustedActor) {
+    this.validateActor(actor)
+    const executor = this.taskExecutors.get(name)
+    if (!executor) throw new Error('task_executor_unavailable')
+    await executor.authorize?.(Object.freeze({ ...actor }))
+  }
   async executeTask(name: string, request: TaskExecution) {
     this.validateActor(request.actor)
     const executor = this.taskExecutors.get(name)
     if (!executor) throw new Error('task_executor_unavailable')
-    return presentResult(await executor(Object.freeze({ ...request, actor: Object.freeze({ ...request.actor }) })))
+    return presentResult(await executor.execute(Object.freeze({ ...request, actor: Object.freeze({ ...request.actor }) })))
   }
   registerDelivery(origin: string, handler: (request: DeliveryRequest) => Promise<unknown>,inspection?:{status(actor:TrustedActor,receipt:unknown):unknown;retry(actor:TrustedActor,receipt:unknown):unknown}) {
     if (this.deliverySinks.has(origin)) throw new Error('delivery_sink_already_registered')

@@ -21,7 +21,7 @@ test('release guard rejects nonportable dependencies and duplicate host ownershi
   manifest.dependencies = { '@deepseek-ai/cordis': '4.0.6-alpha.1' }
   assert.throws(() => validateManifest(manifest, files), /must remain a peer/)
   const stale = valid()
-  stale.peerDependencies['@deepseek-ai/cordis'] = '4.0.5'
+  stale.peerDependencies['@deepseek-ai/cordis'] = '0.0.0'
   assert.throws(() => validateManifest(stale, files), /Exact tested host peer/)
 })
 

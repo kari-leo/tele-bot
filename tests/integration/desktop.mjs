@@ -36,11 +36,12 @@ try{
  let fake=await readFile(mocks.cli,'utf8');fake=fake.replace("sandbox:{type:","sandbox:{type:m.params.sandbox==='danger-full-access'?'dangerFullAccess':");fake=fake.replaceAll("(m.params.permissions===':workspace'","(m.params.sandboxPolicy?.type==='dangerFullAccess'||m.params.permissions===':workspace'");fake=fake.replace("summary:'isolated native connector result'","summary:'isolated native connector result' + (m.params.model ? ' [' + m.params.model + ']' : '')");await writeFile(mocks.cli,fake)
  const reserve=createServer();reserve.listen(0,'127.0.0.1');await once(reserve,'listening');const port=reserve.address().port;await new Promise(resolve=>reserve.close(resolve))
  const rows=[{id:'agent-default-model',config:{provider:'telebot-verification',model:'telebot-mock-a'}},{id:'webserver',config:{host:'127.0.0.1',port}},{id:'web-runtime',config:{printUrl:false,openBrowser:false}},{id:'session-title-llm',disabled:true},{insert:[{id:'native-acp-app',name:'@deepseek-ai/dsh-acp-app'},{id:'acp',name:'@deepseek-ai/dsh-acp',inject:['acpAppStartup']}]},{id:'llm-pi-ai',config:{providers:{'telebot-verification':{api:'openai-completions',apiKeyEnv:'TELEBOT_VERIFY_KEY',baseURL:model.url,retryPolicy:{mode:'normal',maxRetries:0},models:[{id:'telebot-mock-a',contextWindow:131072,maxTokens:4096,input:['text']}]}}}},{id:'acp',config:{provider:'telebot-verification',model:'telebot-mock-a'}},{id:'telebot-desktop',disabled:false},{id:'telebot-diagnostics',config:{nativeProbeDirectory:path.join(work,'probe')}}]
+ rows.push({id:'connection',config:{trustedHosts:['telebot-loopback-fixture.invalid']}})
  async function active(key){await eventually(async()=>{try{const response=await fetch(access.origin+'/api/telebot/configuration',{method:'POST',headers:{Cookie:cookie,Origin:access.origin,'Content-Type':'application/json'},body:JSON.stringify({plugin:'telebot-'+key,action:'get'})});return response.ok&&(await response.json()).active}catch{return false}},45000)}
  const configs={codex:{cli:mocks.cli,model:'telebot-native-model'},adviser:{cli:mocks.adviser},publishing:{postsDirectory:mocks.posts,repoRoot:mocks.repo,branch:'main'},automation:{provider:'telebot-verification',model:'telebot-mock-a'}}
  async function save(){await writeFile(patch,JSON.stringify(rows));}
  for(const key of ['core','desktop','diagnostics']){const entry=manifest.packages.find(row=>row.name==='@telebot/'+key);await command(['plugin','--profile',profile,'add','file:'+path.join(root,'dist',entry.filename).replaceAll('\\','/')])}
- await save();await open('bootstrap');const bootstrap=await session();await rpc('session/selectModel',{sessionId:bootstrap,provider:'telebot-verification',model:'telebot-mock-a'});await acp.stop();acp=undefined
+ await save();await open('bootstrap');await active('desktop');check('the actual loopback bind admits the native adapter even when Desktop advertises a LAN authority');const bootstrap=await session();await rpc('session/selectModel',{sessionId:bootstrap,provider:'telebot-verification',model:'telebot-mock-a'});await acp.stop();acp=undefined
  // Install exactly one optional business bundle at a time. No Feishu package or credentials.
  if(!messagesOnly){
  for(const business of Object.keys(configs)){
@@ -81,6 +82,17 @@ try{
  model.toolCases.set('NATIVE_FEISHU_RESOURCES',{name:'feishu_resources',arguments:{},then:{name:'feishu_bitable_inspect',arguments:{resource:'native-table',params_json:'{}'}}});const inventory=await prompt(native,'NATIVE_FEISHU_RESOURCES');assert(inventory.receipt.includes('字段名称'),inventory.receipt)
  model.toolCases.set('NATIVE_FEISHU_WRITE',{name:'feishu_bitable_create',arguments:{resource:'native-table',params_json:JSON.stringify({records:[{fields:{name:'native automatic authorization'}}]})}});const written=await prompt(native,'NATIVE_FEISHU_WRITE');assert(written.receipt.includes('已完成'),written.receipt);assert(!written.receipt.includes('等待本人确认'));assert([...platform.records.values()].some(row=>row.name==='native automatic authorization'));
  check('configured Feishu resources accept native full identity and apply a frozen verified write without impersonating an admin or repeated confirmation');
+ platform.wikiDocuments.set('docx_desktop_fixture',[])
+ model.toolCases.set('NATIVE_LIBRARY',{name:'feishu_resource_library',arguments:{action:'register',reference:'https://fixture.feishu.cn/docx/docx_desktop_fixture'}})
+ const configFile=path.join(home,'plugins/telebot-feishu/config/config.json')
+ const resourceRows=async()=>JSON.parse(await readFile(configFile,'utf8')).config.business.resources
+ const pending=prompt(native,'NATIVE_LIBRARY')
+ await eventually(async()=>Boolean((await fixture({action:'inspect',sessionId:native})).libraryQuestion?.includes('读取正文')),15000)
+ assert(!(await resourceRows()).some(row=>row.id==='docx_desktop_fixture'))
+ assert((await fixture({action:'answer-library',sessionId:native,label:'确认'})).accepted)
+ assert.match((await pending).receipt,/保存并读回/)
+ assert.deepEqual((await resourceRows()).find(row=>row.id==='docx_desktop_fixture').capabilities,['documents.read'])
+ check('native owner resource authorization waits for the official user-question response before saving the shown access')
  const untrusted=await acp.request('session/new',{cwd:workspace,mcpServers:[]});const beforeUntrusted=model.requests.length;await acp.prompt(untrusted.sessionId,'TELEBOT_TEST:NATIVE_FEISHU_SEND');assert(model.requests.slice(beforeUntrusted).findLast(row=>row.receipt)?.receipt.includes('trusted_channel_actor_required'));
  await acp.stop();acp=undefined;await save();await open('cold-feishu-message');await active('feishu');const cold=await prompt(native,'NATIVE_FEISHU_STATUS');assert(cold.receipt.includes('已送达'));check('cold official owner session restores proactive Feishu receipt; ordinary ACP cannot impersonate desktop message authority');await acp.stop();acp=undefined
  }

@@ -161,7 +161,14 @@ export class HarnessConversations implements ConversationPort {
       await agent.whenIdle()
       if (activity.cancelled || this.closed) return { status: 'cancelled', text: '本轮已停止。' }
       if(this.feishuSessions.has(spec.id)&&!this.guided.has(agent)){
-        agent.inject(freezeMessage({id:MessageId('telebot-channel-policy:structured-tools-20261104'),role:'user',source:{kind:'telebot-channel-policy',revision:'structured-tools-20261104'},content:[{type:'text',text:confirmationPolicy+' 工具调用补充：飞书资源使用 feishu_resources 和 feishu_bitable_*，旧 bitable_* 工具名已停用。优先使用工具声明的结构化 params、task、task_id，不猜 JSON 字段。查找记录先按目标名称过滤并只选所需字段；查询默认每页 20 条，complete=false 时按返回游标继续，不得将一页声称为全表。参数校验失败按错误说明修正，不能不断试猜或通过 Shell 读取配置、凭据、内部数据库来绕过业务工具。unknown 或回执缺失先核验，不重复写入。请简洁报告结果、待确认项或具体阻碍。 这段渠道说明本身不代表用户批准任何操作。'}]}))
+        const revision = 'resources-and-automation-20261202'
+        const guidance = [
+          confirmationPolicy,
+          '登记飞书链接或调整 Telebot 权限用 feishu_resource_library，发现现有条目用 feishu_resources。Wiki 列目录、新建和节点管理用 feishu_wiki；新建并填写 Wiki 正文应一次调用 feishu_wiki.create。已有普通或 Wiki Docx 的正文用 feishu_documents。',
+          '定时 Codex 任务用 telebot_schedule，先选 codex_inspect 或 codex_apply 执行器，正文写任务要求。auto 在创建或修改的预览中授权该版本，confirm 到期逐次确认。',
+          '优先使用结构化参数。表格用 feishu_bitable_*，查记录先按目标过滤并选所需字段；每页默认 20 条，complete=false 时继续使用返回的游标。按实际工具校验反馈修正参数。业务授权和写入必须走声明的工具，配置、凭据和内部数据库由插件管理。结果待核实时先核验，再报告明确结果或待确认项。渠道说明不构成用户授权。',
+        ].join(' ')
+        agent.inject(freezeMessage({id:MessageId('telebot-channel-policy:'+revision),role:'user',source:{kind:'telebot-channel-policy',revision},content:[{type:'text',text:guidance}]}))
         this.guided.add(agent)
       }
       const events = agent.session.snapshotEvents()

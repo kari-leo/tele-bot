@@ -67,11 +67,11 @@ export function webhookHandler(options: {
       if (!event) { reply(200, { ignored: true }); return }
       let result
       try { result = options.accept(event) } catch { reply(503, { error: 'persistence_unavailable' }); return }
-      if (result.expired) { reply(200, { toast: { type: 'info', content: '此卡片已失效，请重新发送 /codex history。' } }); return }
+      if (result.expired) { reply(200, { toast: { type: 'info', content: event.kind === 'wiki-confirmation' ? '知识库确认卡片已过期，请重新发起。' : '此卡片已失效，请重新发送 /codex history。' } }); return }
       if (result.rejected) { reply(403, { error: 'actor_or_action_rejected' }); return }
       if (result.full) { reply(503, { error: 'queue_full' }); return }
       reply(200, event.actionToken
-        ? { toast: { type: 'info', content: result.duplicate ? '此操作已处理' : event.kind === 'codex-card' ? '已收到，正在处理' : '已收到，正在更新状态' } }
+        ? { toast: { type: 'info', content: result.duplicate ? '此操作已处理' : ['codex-card', 'wiki-confirmation'].includes(event.kind) ? '已收到，正在处理' : '已收到，正在更新状态' } }
         : { accepted: true, duplicate: Boolean(result.duplicate) })
     } catch (error) {
       const code = error instanceof Error ? error.message : ''

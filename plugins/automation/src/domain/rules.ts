@@ -1,10 +1,11 @@
 import { Temporal } from '@js-temporal/polyfill'
 export interface Rule {kind:'once'|'daily'|'weekly';first:string;timeZone:string;interval:number;weekdays?:number[];count?:number;until?:string}
-export interface TaskInput {title:string;prompt:string;mode:'remind'|'auto'|'confirm';executor:'research'|'codex_apply';rule:Rule;catchUp:'skip'|'run_once'|'ask'}
+export const taskExecutors = ['research', 'codex_inspect', 'codex_apply'] as const
+export interface TaskInput {title:string;prompt:string;mode:'remind'|'auto'|'confirm';executor:typeof taskExecutors[number];rule:Rule;catchUp:'skip'|'run_once'|'ask'}
 export function validateTask(input:TaskInput) {
-  const guide='Task fields: title, prompt, rule, mode (remind|auto|confirm), executor (research|codex_apply), catchUp (skip|run_once|ask). Time belongs in rule={kind:once|daily|weekly,first:ISO timestamp with offset,timeZone:IANA zone,interval:1}; at/cron are unsupported.'
+  const guide='Task fields: title, prompt, rule, mode (remind|auto|confirm), executor ('+taskExecutors.join('|')+'), catchUp (skip|run_once|ask). Time belongs in rule={kind:once|daily|weekly,first:ISO timestamp with offset,timeZone:IANA zone,interval:1}; at/cron are unsupported.'
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!['title','prompt','mode','executor','rule','catchUp'].includes(key)))throw new Error('task_fields_not_supported: '+guide)
-  if(typeof input.title!=='string'||!input.title.trim()||input.title.length>120||typeof input.prompt!=='string'||!input.prompt.trim()||input.prompt.length>120000||!['remind','auto','confirm'].includes(input.mode)||!['research','codex_apply'].includes(input.executor)||!['skip','run_once','ask'].includes(input.catchUp))throw new Error('invalid_task_input: '+guide)
+  if(typeof input.title!=='string'||!input.title.trim()||input.title.length>120||typeof input.prompt!=='string'||!input.prompt.trim()||input.prompt.length>120000||!['remind','auto','confirm'].includes(input.mode)||!taskExecutors.includes(input.executor)||!['skip','run_once','ask'].includes(input.catchUp))throw new Error('invalid_task_input: '+guide)
   const rule=input.rule
   if(rule&&Object.keys(rule).some(key=>!['kind','first','timeZone','interval','weekdays','count','until'].includes(key)))throw new Error('task_rule_fields_not_supported')
   if(!rule||!['once','daily','weekly'].includes(rule.kind)||!Number.isSafeInteger(rule.interval)||rule.interval<1||rule.interval>52)throw new Error('invalid_task_rule')

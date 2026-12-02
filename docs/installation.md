@@ -4,7 +4,7 @@
 
 ## 本机启动与目录
 
-本机官方桌面为 `C:/tools/DSH Desktop/DSH Desktop.exe`，随附的 CLI 位于 `resources/app/node_modules/@deepseek-ai/dsh/lib/bin.js`。正式配置、凭据、会话和业务数据仍使用原 DSH_HOME。这个分支只在隔离 profile 验证，部署记录见[状态](status.md)。
+本机官方桌面为 `C:/tools/DSH Desktop/DSH Desktop.exe`。管理 desktop profile 使用随附的桌面 CLI `resources/app/lib/desktop-cli.js`。正式配置、凭据、会话和业务数据使用原 DSH_HOME。部署记录见[状态](status.md)。
 
 有 D 盘的工作站使用环境脚本的默认目录，保留已有的完整 profile 联接。当前设备只有 C 盘，隔离验证通过 `-RuntimeRoot` 将依赖缓存和临时目录放在工作区的 `.runtime/compatibility`。该目录随时可独立重建。
 
@@ -15,7 +15,7 @@
 ```powershell
 $root = 'C:/tools/DSH Desktop/resources'
 $node = "$root/runtime/x64/primary-runtime/dependencies/node/bin/node.exe"
-$dsh = "$root/app/node_modules/@deepseek-ai/dsh/lib/bin.js"
+$dsh = "$root/app/lib/desktop-cli.js"
 . ./examples/use-d-drive-runtime.ps1 -RuntimeRoot "$PWD/.runtime/compatibility"
 & $node $dsh --version
 $release = (Resolve-Path './dist').Path
@@ -26,6 +26,8 @@ foreach ($name in @('core','desktop','codex','publishing','automation')) {
 ```
 
 示例安装桌面入口及常用业务包。core 先装，adviser 和 feishu 按需添加。归档版本、顺序和 SHA-256 以 dist/install-manifest.json 为准，diagnostics 供测试使用。首次解析可能需要包源，已有依赖可复用缓存。
+
+图形界面安装若报 `ERR_PNPM_UNEXPECTED_STORE`，退出 DSH 后，在加载过上述环境脚本的同一个 PowerShell 窗口中使用官方桌面 CLI 安装。用 `pnpm store path` 核对返回目录与报错中当前 profile 已使用的 store 一致。
 
 | 使用方式 | 最小组合 |
 |---|---|
@@ -53,7 +55,7 @@ foreach ($name in @('core','desktop','codex','publishing','automation')) {
 | adviser | 可选既有 OpenCLI 路径、管理员与脱敏项 |
 | core | 能力诊断，无需另配聊天模型 |
 
-Codex 复用已登录的本机 0.160.0，不要求新账户。飞书 provider/model 同时留空时沿用宿主默认模型；知识库 embedding 是独立配置。
+Codex 复用已登录的本机 0.160.0。Windows DSH Desktop 的 Codex CLI 路径填写官方原生 `codex.exe`；JavaScript 入口由宿主的 `process.execPath` 执行，在 Electron 桌面可能报 `invalid_codex_protocol`。飞书 provider/model 同时留空时沿用宿主默认模型；知识库 embedding 是独立配置。
 
 ## 外部知识库与卸载
 

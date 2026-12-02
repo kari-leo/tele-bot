@@ -30,7 +30,9 @@ export interface Config {configDirectory:string;dataDirectory:string;fullAccess:
 export const Config=z.object({configDirectory:z.string().default(''),dataDirectory:z.string().default(''),fullAccess:z.boolean().default(true),allowedRoots:z.array(z.string()).default([])})
 
 async function start(ctx:Context,config:Config,setBusy:(handler:()=>boolean)=>void) {
-  if(ctx.connection.allowsRemoteAuthorities||!isLoopbackHost(new URL(ctx.webServer.getOrigin()).hostname.replace(/[\[\]]/g,'')))throw new Error('desktop_entry_requires_loopback_connection')
+  // Desktop can advertise LAN authorities while the actual HTTP carrier binds
+  // exclusively to loopback. The carrier's bind address gates this adapter.
+  if(!isLoopbackHost(ctx.webServer.host))throw new Error('desktop_entry_requires_loopback_connection')
   const directory=config.dataDirectory||path.join(resolveDshHome(),'plugins',name)
   await mkdir(directory,{recursive:true,mode:0o700})
   const state=new DesktopState(path.join(directory,'desktop.sqlite'))

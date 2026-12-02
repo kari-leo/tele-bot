@@ -124,6 +124,11 @@ export class Configuration {
     await this.atomic('config.json', stringify({ version: 1, revision, config: persisted }))
     this.current = config; this.revision = revision; this.loadError = ''
   }
+  async verifyResourceSave(resources: unknown, links: unknown) {
+    const saved = JSON.parse(await readFile(path.join(this.directory, 'config.json'), 'utf8'))
+    if (saved.revision !== this.revision || JSON.stringify(saved.config?.business?.resources) !== JSON.stringify(resources) ||
+      JSON.stringify(saved.config?.business?.baseLinks) !== JSON.stringify(links)) throw new Error('resource_configuration_readback_mismatch')
+  }
   private async atomic(name: string, content: string) {
     const filename = path.join(this.directory, name), temporary = filename + '.' + randomUUID() + '.tmp'
     const handle = await open(temporary, 'wx', 0o600)

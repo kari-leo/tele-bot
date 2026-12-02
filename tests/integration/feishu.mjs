@@ -91,7 +91,8 @@ async function configuration() {
     business: { resourcesJson: JSON.stringify(features ? [
       { alias: 'test-table', kind: 'bitable', id: 'test-base', tableId: 'test-table', identity: 'tenant', tokenRef: 'FEISHU_APP_TENANT', expiresAt: 0, capabilities: ['bitable.read','bitable.create','bitable.update','bitable.delete'] },
       { alias: 'test-calendar', kind: 'calendar', id: 'fixture@group.calendar.feishu.cn', identity: 'tenant', tokenRef: 'FEISHU_APP_TENANT', expiresAt: 0, capabilities: ['calendar.read','calendar.create','calendar.update','calendar.delete'] },
-    ] : [{alias:'test-table',kind:'bitable',id:'test-base',tableId:'test-table',identity:'tenant',tokenRef:'FEISHU_APP_TENANT',expiresAt:0,capabilities:['bitable.read','bitable.create','bitable.update','bitable.delete']}]) },
+    ] : [{alias:'test-table',kind:'bitable',id:'test-base',tableId:'test-table',identity:'tenant',tokenRef:'FEISHU_APP_TENANT',expiresAt:0,capabilities:['bitable.read','bitable.create','bitable.update','bitable.delete']},
+      ...(resourcesOnly ? [{alias:'test-wiki',kind:'wiki',id:'wiki_root',identity:'tenant',tokenRef:'FEISHU_APP_TENANT',expiresAt:0,capabilities:['wiki.read','wiki.update','wiki.create']}] : [])]) },
   }
   await writeFile(patch, JSON.stringify([
     ...(webProfile ? [
@@ -185,6 +186,82 @@ try {
     if(resourcesOnly){
       const body=id=>{const value=JSON.parse(received(id).body.content);return value.zh_cn?.content[0][0].text??value.elements.map(row=>row.content??'').join('\n')},chat={chat:'oc_resource_write'}
       const exposed=calls[0].body.tools.map(tool=>tool.function)
+      const wikiSchema = exposed.find(tool => tool.name === 'feishu_wiki').parameters
+      assert.deepEqual(wikiSchema.properties.action.enum, ['list','create','update_title','move','append_content'])
+      const wiki = { chat: 'oc_wiki', thread: 'omt_wiki' }
+      const wikiNode = (node_token,parent_node_token,title) => ({node_token,parent_node_token,title,space_id:'1001',obj_type:'docx'})
+      platform.wikiNodes.set('wiki_root',wikiNode('wiki_root','','Project'))
+      platform.wikiNodes.set('wiki_child',wikiNode('wiki_child','wiki_root','Wiki fixture child'))
+      platform.wikiNodes.set('wiki_other',wikiNode('wiki_other','','Unregistered wiki subtree'))
+      model.toolCases.set('WIKI_LIST',{name:'feishu_resources',arguments:{kind:'wiki'},then:{name:'feishu_wiki',arguments:{resource:'test-wiki',action:'list'}}})
+      await post(message('wiki_list','TELEBOT_TEST:WIKI_LIST',wiki));await settled('wiki_list')
+      assert(model.requests.some(row=>row.instruction==='WIKI_LIST'&&row.receipt?.includes('Wiki fixture child')))
+      assert(!model.requests.some(row=>row.instruction==='WIKI_LIST'&&row.receipt?.includes('Unregistered wiki subtree')))
+      model.toolCases.set('WIKI_EMPTY',{name:'feishu_wiki',arguments:{resource:'test-wiki',action:'list',params:{parent_node_token:'wiki_child'}}})
+      await post(message('wiki_empty','TELEBOT_TEST:WIKI_EMPTY',wiki));await settled('wiki_empty')
+      assert(model.requests.some(row=>row.instruction==='WIKI_EMPTY'&&row.receipt?.includes('此应用在该节点下未看到直接子节点')))
+      const wikiPreview = async (id, title, action = 'update_title', params = { node_token: 'wiki_child', title }) => {
+        model.toolCases.set(id,{name:'feishu_wiki',arguments:{resource:'test-wiki',action,params}})
+        await post(message(id,'TELEBOT_TEST:'+id,wiki)); await settled(id)
+        const delivery = rows("SELECT o.remote_id,w.operation_token FROM outbox o JOIN wiki_card_actions w ON o.id=w.outbox_id WHERE o.reply_to=? AND o.state='sent'",'om_'+id)[0]
+        assert(delivery)
+        const request = platform.sent.find(entry => entry.messageId === delivery.remote_id)
+        assert.equal(request.body.msg_type,'interactive'); assert.equal(request.body.reply_in_thread,true)
+        const card = JSON.parse(request.body.content)
+        assert.match(card.elements[0].text.content,new RegExp(title))
+        assert(!request.body.content.includes(delivery.operation_token))
+        assert(!body(id).includes('/bitable confirm'))
+        const buttons = card.elements[1].actions
+        assert.deepEqual(buttons.map(row=>row.text.content),['确认执行','取消'])
+        return { messageId: delivery.remote_id, operationToken: delivery.operation_token, confirm: buttons[0].value, cancel: buttons[1].value }
+      }
+      const click = (id, view, value, actor = 'ou_alice', chat = wiki.chat, messageId = view.messageId) => post({ schema: '2.0',
+        header: { app_id: 'cli_test', event_type: 'card.action.trigger', event_id: id, token: env.FEISHU_VERIFICATION_TOKEN },
+        event: { operator: { open_id: actor }, context: { open_chat_id: chat, open_message_id: messageId }, action: { value } } })
+      const outcome = async view => {
+        await eventually(()=>platform.sent.some(row=>row.replyTo===view.messageId),20000)
+        const receipt = platform.sent.find(row=>row.replyTo===view.messageId)
+        assert.equal(receipt.body.msg_type,'interactive'); assert.equal(receipt.body.reply_in_thread,true)
+        return JSON.parse(receipt.body.content).elements[0].content
+      }
+      const preview=await wikiPreview('WIKI_RENAME','Renamed Wiki child')
+      await post(message('wiki_plain_confirm','确认',wiki)); await settled('wiki_plain_confirm')
+      assert.match(body('wiki_plain_confirm'),/确认卡片/)
+      await post(message('wiki_command_confirm','/bitable confirm '+preview.operationToken,wiki)); await settled('wiki_command_confirm')
+      assert.match(body('wiki_command_confirm'),/确认卡片/)
+      assert.equal((await click('wiki_foreign_actor',preview,preview.confirm,'ou_bob')).status,403)
+      assert.equal((await click('wiki_foreign_chat',preview,preview.confirm,'ou_alice','oc_other')).status,403)
+      assert.equal((await click('wiki_foreign_message',preview,preview.confirm,'ou_alice',wiki.chat,'om_wrong')).status,403)
+      assert.equal((await click('wiki_wrong_kind',preview,{...preview.confirm,action:'telebot.status'})).status,403)
+      assert.equal(platform.wikiNodes.get('wiki_child').title,'Wiki fixture child')
+      assert.equal((await click('wiki_confirm',preview,preview.confirm)).status,200)
+      assert.match(await outcome(preview),/核验/)
+      assert.match((await click('wiki_duplicate',preview,preview.cancel)).body.toast.content,/已处理/)
+      assert.equal(platform.wikiNodes.get('wiki_child').title,'Renamed Wiki child')
+      const cancelled=await wikiPreview('WIKI_CANCEL','Discarded title')
+      assert.equal((await click('wiki_cancel',cancelled,cancelled.cancel)).status,200)
+      assert.match(await outcome(cancelled),/已取消/)
+      assert.match((await click('wiki_after_cancel',cancelled,cancelled.confirm)).body.toast.content,/已处理/)
+      assert.equal(platform.wikiNodes.get('wiki_child').title,'Renamed Wiki child')
+      assert.equal(platform.business.filter(row=>row.url.endsWith('/update_title')).length,1)
+      check('installed Wiki tools list the subtree and handle sparse pages, and bound one-use cards confirm or cancel Wiki writes with verified receipts')
+      const blocks = [{type:'text',text:'Initial text'},{type:'table',rows:[['Item','Value'],['one','1']]},{type:'callout',text:'Read this'},
+        {type:'diagram',text:'flowchart LR\n  A --> B'}]
+      const create = await wikiPreview('WIKI_CREATE_BODY','New document','create',{ title:'New document', blocks })
+      assert.equal(platform.wikiNodes.size,3)
+      assert.equal((await click('wiki_create_body',create,create.confirm)).status,200)
+      assert.match(await outcome(create),/创建并写入.*核验/)
+      const created = platform.wikiNodes.get('wiki_created_1')
+      assert.equal(created.title,'New document')
+      const bodyRequests = platform.business.filter(row=>row.url.endsWith('/descendant'))
+      assert.deepEqual(bodyRequests[0].body.children_id.map(id=>bodyRequests[0].body.descendants.find(row=>row.block_id===id).block_type),[2,31,19,43])
+      assert.equal(platform.business.filter(row=>row.url.endsWith('/plantuml')).length,1)
+      const append = await wikiPreview('WIKI_APPEND_BODY','New document','append_content',{node_token:created.node_token,text:'Later addition'})
+      assert.equal((await click('wiki_append_body',append,append.confirm)).status,200)
+      assert.match(await outcome(append),/追加正文.*核验/)
+      assert.equal(platform.business.filter(row=>row.url.endsWith('/descendant')).length,2)
+      assert.equal(platform.wikiNodes.size,4)
+      check('one card creates and fills a Wiki docx with native rich blocks and a later card appends in the same subtree without an extra alias')
       assert(!exposed.some(tool=>['bitable_inspect','bitable_query','bitable_create_records','bitable_update_records','bitable_delete_records'].includes(tool.name)))
       const updateSchema=exposed.find(tool=>tool.name==='feishu_bitable_update').parameters
       assert(updateSchema.properties.params.properties.records.items.required.includes('record_id'))
@@ -251,6 +328,90 @@ try {
       assert(JSON.stringify(model.requests.at(-1).body.messages).includes('批量确认结果'))
       assert.equal(rows("SELECT count(*) AS n FROM inbox WHERE event_id='event_batch_confirm:continuation'")[0].n,1)
       check('mixed batch consent uses conversation context, verifies both frozen writes once, returns rich receipts and queues the remaining dialogue with actual results')
+
+      const libraryConfig = async () => JSON.parse(await readFile(path.join(home,'plugins/telebot-feishu/config/config.json'),'utf8')).config.business.resources
+      const libraryTool = async (id,args) => {
+        model.toolCases.set(id,{name:'feishu_resource_library',arguments:args})
+        await post(message(id,'TELEBOT_TEST:'+id,wiki)); await settled(id)
+        return model.requests.findLast(row=>row.instruction===id&&row.receipt!==undefined).receipt
+      }
+      const approval = async (id,title='飞书资源库权限确认') => {
+        let view
+        await eventually(()=>view=platform.sent.find(row=>row.replyTo==='om_'+id&&row.body.msg_type==='interactive'&&JSON.parse(row.body.content).header?.title?.content===title),10000)
+        const card=JSON.parse(view.body.content),[yes,no]=card.elements[1].actions
+        return {messageId:view.messageId,confirm:yes.value,cancel:no.value,summary:card.elements[0].text.content}
+      }
+      const accept = async (id,view) => {
+        assert.equal((await click(id,view,view.confirm)).status,200)
+        return outcome(view)
+      }
+      const directLink = 'https://fixture.feishu.cn/docx/docx_standalone'
+      assert.match(await libraryTool('LIBRARY_DENIED',{action:'register',reference:'https://fixture.feishu.cn/docx/docx_denied'}),/飞书应用拒绝访问/)
+      platform.wikiDocuments.set('docx_standalone',[])
+      await post(message('LIBRARY_DOC',directLink+' 将这个内容加入我的文档数据库中',wiki)); await settled('LIBRARY_DOC')
+      const direct=await approval('LIBRARY_DOC')
+      assert.match(direct.summary,/单篇文档/)
+      assert.match(direct.summary,/无 → 读取正文/)
+      assert(!(await libraryConfig()).some(row=>row.id==='docx_standalone'))
+      assert.equal((await click('library_other',direct,direct.confirm,'ou_bob')).status,403)
+      assert.match(await accept('library_doc_accepted',direct),/保存并读回/)
+      assert.match((await click('library_doc_duplicate',direct,direct.confirm)).body.toast.content,/已处理/)
+      const standalone=(await libraryConfig()).find(row=>row.id==='docx_standalone')
+      assert.deepEqual(standalone.capabilities,['documents.read'])
+      const scopedLink='https://fixture.feishu.cn/wiki/'+created.node_token
+      assert.match(await libraryTool('LIBRARY_CHOICE',{action:'register',reference:scopedLink}),/请选择|选择/)
+      assert.match(await libraryTool('LIBRARY_EFFECTIVE',{action:'inspect',reference:scopedLink,scope:'document'}),/test-wiki/)
+      await libraryTool('LIBRARY_SUBTREE',{action:'register',reference:scopedLink,scope:'subtree'})
+      const subtree=await approval('LIBRARY_SUBTREE')
+      assert.equal((await click('library_subtree_cancel',subtree,subtree.cancel)).status,200)
+      assert.match(await outcome(subtree),/已取消/)
+      await libraryTool('LIBRARY_DOC_GRANT',{action:'grant',reference:directLink,permissions:['documents.update']})
+      const grant=await approval('LIBRARY_DOC_GRANT')
+      await libraryTool('LIBRARY_STALE_REMOVE',{action:'remove',reference:directLink})
+      const stale=await approval('LIBRARY_STALE_REMOVE')
+      assert.match(await accept('library_grant_accepted',grant),/追加正文/)
+      assert.match(await accept('library_stale_rejected',stale),/配置已变化/)
+      assert.deepEqual((await libraryConfig()).find(row=>row.id==='docx_standalone').capabilities,['documents.read','documents.update'])
+      const documentCall=async(id,resource,params)=>{
+        model.toolCases.set(id,{name:'feishu_documents',arguments:{resource,action:'append_content',params}})
+        await post(message(id,'TELEBOT_TEST:'+id,wiki));await settled(id)
+        return model.requests.findLast(row=>row.instruction===id&&row.receipt!==undefined).receipt
+      }
+      const receipt=await documentCall('LIBRARY_DOC_APPEND',standalone.alias,{blocks})
+      const appendToken=receipt.match(/确认令牌[：:]\s*([a-f0-9-]{36})|(?:\/bitable confirm )([a-f0-9-]{36})/)
+      assert(appendToken,receipt)
+      await post(message('library_document_confirm','/bitable confirm '+(appendToken[1]??appendToken[2]),wiki));await settled('library_document_confirm')
+      assert.match(body('library_document_confirm'),/核验/)
+      assert.deepEqual(platform.wikiDocuments.get('docx_standalone').map(block=>block.block_type),[2,31,19,43])
+      await documentCall('LIBRARY_WIKI_APPEND',scopedLink,{blocks})
+      const wikiAppend=await approval('LIBRARY_WIKI_APPEND','知识库操作确认')
+      assert.match(await accept('library_wiki_append_confirm',wikiAppend),/追加正文.*核验/)
+
+      platform.wikiNodes.set('wiki_base',{...created,node_token:'wiki_base',obj_token:'test-base',obj_type:'bitable',title:'Linked Base'})
+      const directBase='https://fixture.feishu.cn/base/test-base', wikiBase='https://fixture.feishu.cn/wiki/wiki_base'
+      const selectedTable='not-registered'
+      assert.match(await libraryTool('LIBRARY_BASE_CHOICES',{action:'register',reference:directBase}),/Unregistered table/)
+      await libraryTool('LIBRARY_BASE',{action:'register',reference:directBase+'?table='+selectedTable})
+      assert.match(await accept('library_base_accepted',await approval('LIBRARY_BASE')),/读取记录/)
+      await libraryTool('LIBRARY_WIKI_BASE',{action:'register',reference:wikiBase,table_id:selectedTable})
+      await accept('library_wiki_base_accepted',await approval('LIBRARY_WIKI_BASE'))
+      const captured=(await libraryConfig()).filter(row=>row.id==='test-base'&&row.tableId===selectedTable)
+      assert.equal(captured.length,1)
+      assert.deepEqual(captured[0].capabilities,['bitable.read'])
+      assert.equal(captured[0].sources.length,2)
+      model.toolCases.set('LIBRARY_WIKI_TABLE',{name:'feishu_bitable_inspect',arguments:{resource:wikiBase+'?table='+selectedTable}})
+      await post(message('LIBRARY_WIKI_TABLE','TELEBOT_TEST:LIBRARY_WIKI_TABLE',wiki));await settled('LIBRARY_WIKI_TABLE')
+      assert(model.requests.some(row=>row.instruction==='LIBRARY_WIKI_TABLE'&&row.receipt?.includes('name')))
+      await stop(); await open('resource-library-restart')
+      assert.match(await libraryTool('LIBRARY_RESTART',{action:'inspect',reference:directLink}),/documents.update/)
+      await libraryTool('LIBRARY_DOC_REVOKE',{action:'revoke',reference:directLink,permissions:['documents.update']})
+      await accept('library_revoke_confirm',await approval('LIBRARY_DOC_REVOKE'))
+      assert.match(await documentCall('LIBRARY_REVOKED_APPEND',standalone.alias,{text:'must not be written'}),/capability_missing/)
+      await libraryTool('LIBRARY_REMOVE',{action:'remove',reference:wikiBase+'?table='+selectedTable})
+      assert.match(await accept('library_remove_done',await approval('LIBRARY_REMOVE')),/原始内容保留/)
+      assert(!(await libraryConfig()).some(row=>row.tableId===selectedTable))
+      assert.deepEqual(platform.wikiDocuments.get('docx_standalone').map(block=>block.block_type),[2,31,19,43])
+      check('Feishu resource library confirms read-only entry and capability changes, unifies standalone and Wiki content, deduplicates table links, rejects stale or foreign cards and retains grants across restart')
     }
   }
 
@@ -283,16 +444,13 @@ try {
     const task={title:'isolated natural task',prompt:'synthetic future work',mode:'auto',executor:'research',catchUp:'skip',rule:{kind:'once',first:new Date(Date.now()+3600000).toISOString(),timeZone:'Asia/Shanghai',interval:1}}
     model.toolCases.set('NATURAL_TASK',{name:'telebot_schedule',arguments:{action:'create',task}})
     await send('natural_task','TELEBOT_TEST:NATURAL_TASK');await settled('natural_task');await send('task_confirm','同意');await settled('task_confirm')
-    await send('task_list','/schedule list');await settled('task_list');const db=new DatabaseSync(path.join(home,'plugins/telebot-automation/automation.sqlite'),{readOnly:true});const created=db.prepare('SELECT id,authorized FROM tasks').all();db.close();assert.equal(created.length,1);assert.equal(created[0].authorized,0);assert(body('task_list').includes('已授权自动执行：否'));assert(!body('task_list').trim().startsWith('['))
-    model.toolCases.set('NATURAL_AUTHORIZE',{name:'telebot_schedule',arguments:{action:'authorize',task_id:created[0].id}})
-    await send('task_authorize','TELEBOT_TEST:NATURAL_AUTHORIZE');await settled('task_authorize');await send('grant_confirm','同意授权');await settled('grant_confirm')
-    await send('task_after','/schedule list');await settled('task_after');assert(body('task_after').includes('已授权自动执行：是'))
+    await send('task_list','/schedule list');await settled('task_list');const db=new DatabaseSync(path.join(home,'plugins/telebot-automation/automation.sqlite'),{readOnly:true});const created=db.prepare('SELECT version,authorized FROM tasks').all();db.close();assert.equal(created.length,1);assert.equal(created[0].authorized,created[0].version);assert(body('task_list').includes('已授权自动执行：是'));assert(!body('task_list').trim().startsWith('['))
     const taskCalls=model.requests.filter(row=>row.instruction==='NATURAL_TASK');assert(taskCalls.length)
     const taskSchema=taskCalls[0].body.tools.find(tool=>tool.function.name==='telebot_schedule').function.parameters
     for(const key of ['rule','mode','executor','catchUp'])assert(taskSchema.properties.task.required.includes(key))
     assert(taskSchema.properties.task.properties.rule.required.includes('first'))
     await send('chat_with_future_task','新问题：现在请打个招呼');await settled('chat_with_future_task')
-    check('task creation and separate automatic authorization accept trusted natural confirmation; active future tasks leave chat responsive and raw same-session scheduling is denied before execution')
+    check('a single trusted natural confirmation creates and authorizes the future task; chat remains responsive and raw same-session scheduling is denied')
   }
 
   if(!focused){
@@ -313,11 +471,12 @@ try {
   const linkedImage=path.join(workspace,'moon lake.png'),linkedScript=path.join(workspace,'draw_lake.py')
   await writeFile(linkedImage,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFz8AAAAASUVORK5CYII=','base64'))
   await writeFile(linkedScript,'print("isolated local deliverable")')
-  model.finalReplies.set('LOCAL_FILES',`![月夜](<${linkedImage}>)\n[脚本](<${linkedScript}>)\n[重复](<${linkedScript}>)\n[不存在](<${path.join(workspace,'deleted.log')}>)`)
+   const markdownPath = filename => filename.replaceAll(path.sep, '/')
+   model.finalReplies.set('LOCAL_FILES',`![月夜](<${markdownPath(linkedImage)}>)\n[脚本](<${markdownPath(linkedScript)}>)\n[重复](<${markdownPath(linkedScript)}>)\n[不存在](<${markdownPath(path.join(workspace,'deleted.log'))}>)`)
   model.toolCases.set('LOCAL_FILES',{name:'present',arguments:{files:[{path:linkedImage,description:'synthetic final image'}]}})
   await post(message('local_files','TELEBOT_TEST:LOCAL_FILES'));await settled('local_files')
   await eventually(()=>rows("SELECT * FROM outbox WHERE reply_to='om_local_files' AND msg_type IN ('image','file') AND state='sent'").length===2)
-  const linkedReply=received('local_files');assert(!linkedReply.body.content.includes(workspace));assert(linkedReply.body.content.includes('不存在'))
+   const linkedReply=received('local_files');assert(!linkedReply.body.content.includes(markdownPath(workspace)));assert(linkedReply.body.content.includes('不存在'))
   assert.equal(platform.imageUploads.length,1);assert.equal(platform.uploads.length,1)
   assert(model.requests.some(row=>row.instruction==='LOCAL_FILES'&&row.receipt?.includes('Presented')),'official present must actually execute')
   assert.equal((await post(message('local_files','TELEBOT_TEST:LOCAL_FILES'))).body.duplicate,true)
@@ -472,6 +631,9 @@ try {
   assert.equal(response.status, 404)
   await stop()
   check('disabled bundle unregisters webhook and worker while the official carrier remains alive')
+  // Runtime was verified without its source archives. The package manager can
+  // revalidate the remaining file dependencies during sequential uninstall.
+  await rename(artifacts + '.unavailable', artifacts)
   for (const entry of [...installed].reverse().filter(entry => entry.name !== '@telebot/core')) await command(['plugin', '--profile', profile, 'remove', entry.name])
   await command(['plugin', '--profile', profile, 'remove', '@telebot/core'])
   const pkg = JSON.parse(await readFile(path.join(home, 'profiles', profile, 'package.json'), 'utf8'))

@@ -1,10 +1,11 @@
 import type { ParameterSchemaSpec } from '@deepseek-ai/dsh-tools'
+import { taskExecutors } from '../domain/rules.js'
 
 const task={type:'object',additionalProperties:false,properties:{
   title:{type:'string',required:true,description:'Short task title (1..120 characters).'},
   prompt:{type:'string',required:true,description:'Task instructions or reminder text.'},
-  mode:{type:'string',enum:['remind','auto','confirm'],required:true,description:'remind sends only a reminder; auto needs a separate Feishu execution grant; confirm asks before each occurrence.'},
-  executor:{type:'string',enum:['research','codex_apply'],required:true,description:'research for reminders/research; codex_apply for code changes.'},
+  mode:{type:'string',enum:['remind','auto','confirm'],required:true,description:'remind sends only a reminder; confirming creation or update of an auto task grants automatic execution for that version; confirm asks before each occurrence.'},
+  executor:{type:'string',enum:taskExecutors,required:true,description:'Use research for reminders or restricted research, codex_inspect for enforced read-only Codex, or codex_apply for authorized Codex changes. Put the work directly in prompt.'},
   catchUp:{type:'string',enum:['skip','run_once','ask'],required:true,description:'How to handle a missed occurrence.'},
   rule:{type:'object',additionalProperties:false,required:true,properties:{
     kind:{type:'string',enum:['once','daily','weekly'],required:true},

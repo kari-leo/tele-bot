@@ -28,9 +28,14 @@ export function parseEvent(payload: Record<string, unknown>, appId: string): Inp
     const context = object(event.context ?? payload)
     const action = object(event.action)
     const value = object(action.value)
-    if (!['telebot.status', 'telebot.answer', 'telebot.codex'].includes(string(value.action))) return undefined
+    if (!['telebot.status', 'telebot.answer', 'telebot.codex', 'telebot.wiki-confirmation'].includes(string(value.action))) return undefined
     const messageId = identifier(context.open_message_id)
     const actionToken = identifier(value.token)
+    if (value.action === 'telebot.wiki-confirmation') {
+      if (value.decision !== 'confirm' && value.decision !== 'cancel') throw new Error('invalid_wiki_card_decision')
+      return { eventId: header ? identifier(header.event_id) : `card:${actionToken}`, messageId, chatId: identifier(context.open_chat_id), threadId: '',
+        actor: { ids: ids(operator.operator_id ?? operator) }, kind: 'wiki-confirmation', text: '', actionToken, wikiDecision: value.decision }
+    }
     return {
       eventId: header ? identifier(header.event_id) : `card:${actionToken}`,
       messageId, chatId: identifier(context.open_chat_id), threadId: '',

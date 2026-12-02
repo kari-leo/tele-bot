@@ -1,8 +1,34 @@
 # 当前状态
 
-更新：2026-11-26。范围见[开发计划](../HARNESS_DEVELOPMENT_PLAN.md)，验证计数和归档哈希只维护在 [latest.json](../tracking_outputs/latest.json)。
+更新：2026-12-02。范围见[开发计划](../HARNESS_DEVELOPMENT_PLAN.md)，验证计数和归档哈希只维护在 [latest.json](../tracking_outputs/latest.json)。
 
-本机内核适配已保存在本地分支 `codex/dsh-0.2.1-rc.2-compatibility`。本机桌面附带的官方 CLI 为 0.2.1-rc.2。七个插件改用该版本的精确宿主 peers，并适配了模型选择、会话定时和 Shell 策略。隔离 ACP 安装、启停、模型切换与重启恢复通过。原生所有者入口的 Codex、顾问、发布、自动化及重启恢复通过，依赖本地模拟服务。飞书归档通过构建和闭包检查，飞书运行场景按用户要求跳过。发布模块的临时裸仓库 Git 回归返回 `unknown`，原生 Shell 的本地 HTTP 仓库场景通过。当前设备无 D 盘，隔离缓存和临时文件在工作区 `.runtime/compatibility`。交付范围为本地代码和归档，正式 profile 与 Git 远端没有写入。
+定时 Codex 已安装。创建或修改 `auto` 任务时一次授权该版本的执行器、任务正文、工作目录与时间规则，到期和重启后由任务调度器沿用并核对权限。`codex_inspect` 强制只读，`codex_apply` 按入口授权执行。旧待授权任务继续走原授权流程。详情见[使用与维护](operations.md)。
+
+飞书资源库第一版已安装。独立和 Wiki 内的 Docx、指定多维表格数据表以及 Wiki 子树与设置页共用同一配置。登记默认只读，授权、撤权和移除由发起人通过飞书卡片或原生桌面提示确认。支持权限来源、链接去重和单篇文档与子树选择。独立及 Wiki Docx 共用正文工具，Wiki 新建并填正文可一次确认。见[飞书资源库](feishu.md#飞书资源库)。
+
+正式 desktop profile 使用官方内核 0.2.1-rc.2，已通过官方插件管理器安装 core、desktop、Codex、飞书和自动化。首次启动发现官方桌面将局域网候选地址加入信任列表，实际监听仍为环回。原生适配器改为检查实际绑定地址，沿用官方所有者认证，经空闲停机备份后更新、重启。原生身份、Codex、自动调度、飞书业务与渠道租约已就绪，本机 webhook GET 返回 405。旧配置、凭据和业务数据已核对，真实租户写入和图示效果仍待另行验收。
+
+17:19 的飞书复测请求已经收到新版 `feishu_wiki` 工具定义，其中包含 `append_content`。会话在 17:19 查询 `feishu_resources(kind=documents)` 得到空列表，17:20 的四次调用全部使用 `feishu_documents.inspect`，分别触发两次参数类型校验、`unknown_resource` 和 `resource_kind_mismatch`。已核对正式配置仍登记「项目知识库」为 `wiki`，并包含 `wiki.update` 和 `wiki.create`。本轮没有调用 Wiki 正文入口或尝试写入正文，飞书应用对目标 Docx 和画板的实际权限仍待验证。资源发现结果中将正文泛指向 `feishu_documents` 的说明与 Wiki 工具定义冲突，可能误导选路。
+
+16:48 和 16:50 的 Wiki 正文请求在旧 `feishu_documents` 工具本地校验失败。两次创建已完成，正文工具分别报缺少 `params_json` 和 `unknown_resource`，未调用飞书正文接口。现在 Wiki 新建和写入正文共用一张卡片，先创建并定位实际 Docx，再写入原生文本、表格、高亮块和画板图示。已存在的原始新版文档可在同一 Wiki 白名单下继续追加。按钮只供发起人在原卡片上单次确认或取消，结果以卡片回执，部分失败保留已创建节点。模块本地及最终归档的官方隔离 ACP/Web 验证通过。17:10 已按用户授权停机备份和更新正式桌面飞书插件，核对安装文件、原配置、凭据、Wiki 白名单及状态文件。桌面保持关闭，真实租户的 Docx、画板权限和效果待用户复测。
+
+16:28 的 Wiki 列表复测已进入飞书成功响应解析，连续两次在分页校验处出现 `invalid_wiki_page_response`。原始响应未保留。已复现并修正旧解析器拒绝缺省列表或分页字段的行为，保留对无效类型、缺失或循环游标和越界节点的拒绝。空的完整首页说明应用在该节点下未看到直接子节点。模块本地及官方 DSH 隔离 ACP/Web 验证通过。16:37 用户退出后已停机备份，复用原 pnpm store，用官方管理器更新 desktop profile 内的飞书插件。已核对安装包、共用 core、宿主依赖、Wiki 白名单、原配置、凭据和本地状态文件。桌面保持关闭，真实租户待用户启动后复测。
+
+16:22 的 Wiki 复测：资源白名单已保存实际节点标识。16:22:34 的 `feishu_wiki` 调用和 16:17 的两次调用属于同一历史会话，均在本地身份检查因 `trusted_channel_actor_required` 中止。对应时段飞书入站账本无新消息，桌面 profile 未安装 `@telebot/desktop`。请从飞书私聊机器人发起真实租户复测。要在 DSH 桌面对话调用飞书工具，需要先安装并启用桌面身份适配器。
+
+本机 15:50:29、15:50:31 和 15:50:35 的飞书文档请求均在解析 Wiki 节点时收到 HTTP 400。旧日志未保留飞书错误码，原始拒绝原因仍待真实租户复测。新版显式以 `obj_type=wiki` 解析节点，并保留脱敏路由和飞书数字错误码。`@telebot/feishu` 新增配置子树内的列出子节点、创建、改标题及移动，飞书写入由发起人确认并读回核验。模块本地及官方 DSH 隔离 ACP/Web 验证通过。经用户授权，已停机备份，复用原 pnpm store，通过官方管理器更新桌面 profile 的飞书插件。已核对安装归档、宿主依赖版本、共用 core、飞书配置、凭据及本地状态文件。桌面保持关闭，启动、Wiki 白名单保存和真实租户复测由用户完成，见[飞书 Wiki 节点配置](feishu.md#飞书-wiki-节点)。
+
+本机 DSH Desktop 0.2.1-rc.2 的 desktop profile 已安装 `@telebot/core` 和 `@telebot/feishu` 0.1.0。首次启动日志显示飞书配置后端已加载，桌面设置实测缺少「Telebot 插件」入口。已修正 core 的客户端依赖声明，隔离设置验证通过，包含官方客户端启动图和配置表单读写。用户退出后停机备份，通过官方插件管理器仅更新 core，核对已安装归档、飞书共用的 core 实例、profile 补丁和凭据。按用户安排，更新后保持桌面关闭，设置入口由用户检验。
+
+飞书配置入口已在实际桌面界面核对。用户已保存应用与管理员配置，DSH Desktop 的本机监听端口设为 3000。`humanoid-feishu` 已绑定专用子域名 `humanoid-feishu.windborne.cc`，连接器使用独立配置运行。DSH 运行时验证公网 GET `/feishu/webhook` 返回 405，根路径和带尾斜杠的路径返回 404。用户确认已完成 DSH 公网地址配置、飞书事件与回调配置及版本发布。接入使用 Verification Token，Encrypt Key 留空。
+
+图形界面的插件安装因 pnpm store 位置不同而失败。用户退出 DSH 后停机备份，加载原 store 环境，使用官方管理器安装并启用 Codex 与定时自动化。已核对有效 profile、单一 core、宿主 peers 及原飞书配置和凭据。官方 Codex CLI 0.160.0 已独立安装并核对版本。DSH 待用户启动，两项业务配置待填写。已知 Base Token 的 Wiki 多维表格可用同一飞书域名下的 `/base/<Base Token>` 接入，按应用身份读取可访问的数据表。
+
+用户在 Windows DSH Desktop 用 `codex.js` 保存时收到 `invalid_codex_protocol`。已核对运行中的 DSH Host 是 Electron Node utility process，JavaScript 入口通过宿主的 `process.execPath` 启动。用已安装适配器在隔离目录验证同版原生 `codex.exe` 的 App Server 初始化通过，正式配置待用户将路径改为原生程序后复验。
+
+Cloudflared Windows 服务已设为自动启动并使用 `humanoid-feishu` 专用配置。已在服务注册到 Cloudflare 后结束原后台连接器，单独由服务提供的公网 webhook 和 404 回退均通过复测。飞书消息处理仍由用户启动 DSH Desktop 后提供。
+
+2026-11-26 的内核适配保存在本地分支 `codex/dsh-0.2.1-rc.2-compatibility`。七个插件改用本机官方内核 0.2.1-rc.2 的精确宿主 peers，并适配了模型选择、会话定时和 Shell 策略。隔离 ACP 安装、启停、模型切换与重启恢复通过。原生所有者入口的 Codex、顾问、发布、自动化及重启恢复通过，依赖本地模拟服务。飞书归档通过构建和闭包检查，当时按用户要求跳过飞书运行场景。发布模块的临时裸仓库 Git 回归返回 `unknown`，原生 Shell 的本地 HTTP 仓库场景通过。当前设备无 D 盘，缓存和临时文件在工作区 `.runtime/compatibility`。
 
 以下是此前在另一环境完成的交付记录。
 

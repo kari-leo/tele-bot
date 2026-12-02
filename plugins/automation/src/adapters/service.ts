@@ -11,6 +11,7 @@ type Row=Record<string,any>
 type Mutation={action:'create'|'update'|'delete';id:string;version:number;input?:TaskInput}
 const binding=(actor:TrustedActor)=>JSON.stringify([actor.userId,actor.chatId,actor.sessionId,actor.cwd])
 const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const entryScope=(actor:TrustedActor)=>digest([actor.origin,actor.threadId,actor.permissions,actor.allowedRoots])
 export class AutomationService {
   private readonly db:DatabaseSync
   private readonly owner=randomUUID()
@@ -51,8 +52,8 @@ export class AutomationService {
     const cwd=await realpath(actor.cwd);if(!(await stat(cwd)).isDirectory())throw new Error('automation_workspace_required')
     // Authorized channel users have full directory access. A deliberately restricted
     // native entry retains its own entry policy; legacy plugin roots are ignored.
-    if(desktopFull(actor)||!desktopOwner(actor))return
-    for(const root of actor.allowedRoots??[]){const relative=path.relative(await realpath(root),cwd);if(relative===''||!relative.startsWith('..')&&!path.isAbsolute(relative))return}
+    if(desktopFull(actor)||!desktopOwner(actor))return cwd
+    for(const root of actor.allowedRoots??[]){const relative=path.relative(await realpath(root),cwd);if(relative===''||!relative.startsWith('..')&&!path.isAbsolute(relative))return cwd}
     throw new Error('automation_workspace_not_allowed')
   }
   private owned(actor:TrustedActor,id:string):Row{
@@ -64,13 +65,16 @@ export class AutomationService {
   }
   private notify(id:string,actor:TrustedActor,result:ConversationResult){this.db.prepare("INSERT OR IGNORE INTO events VALUES(?,?,?,'pending',NULL)").run(id,JSON.stringify(actor),JSON.stringify(result))}
   pending(actor:TrustedActor){
-    const changes=(this.db.prepare("SELECT token,payload FROM proposals WHERE binding=? AND state='pending' AND expires>?").all(binding(actor),this.now()) as Row[]).map(row=>({token:row.token,label:JSON.parse(row.payload).grant?'自动执行预授权':'定时任务变更'}))
+    const changes=(this.db.prepare("SELECT token,payload FROM proposals WHERE binding=? AND state='pending' AND expires>?").all(binding(actor),this.now()) as Row[]).map(row=>{
+      const payload=JSON.parse(row.payload)
+      return {token:row.token,label:payload.grant?'自动执行预授权':payload.autoExecution?'定时任务变更和自动执行授权':'定时任务变更'}
+    })
     const runs=(this.db.prepare("SELECT * FROM runs WHERE state='awaiting_auth' AND expires>?").all(this.now()) as Row[]).filter(row=>{try{this.owned(actor,row.task);return binding(JSON.parse(row.actor))===binding(actor)}catch{return false}}).map(row=>({token:'run:'+row.id,label:'执行本次定时任务 '+row.planned}))
     return[...changes,...runs]
   }
   command(actor:TrustedActor,text:string,signal:AbortSignal,operationId?:string){return this.serial(()=>this.commandImpl(actor,text,signal,operationId))}
   private async commandImpl(actor:TrustedActor,text:string,signal:AbortSignal,operationId?:string):Promise<ConversationResult>{
-    await this.authorize(actor);signal.throwIfAborted();const match=/^(\S+)\s*([\s\S]*)$/.exec(text.trim()),action=match?.[1]??'help',value=match?.[2]??''
+    const cwd=await this.authorize(actor);signal.throwIfAborted();const match=/^(\S+)\s*([\s\S]*)$/.exec(text.trim()),action=match?.[1]??'help',value=match?.[2]??''
     if(desktopFull(actor)&&['create','update','delete','batch','authorize'].includes(action)){if(!operationId)throw new Error('desktop_operation_id_required');this.nativeOperation={id:'desktop:'+digest([binding(actor),operationId]),digest:digest([action,value])};const old=this.db.prepare('SELECT payload FROM proposals WHERE token=?').get(this.nativeOperation.id) as Row|undefined;if(old){if(JSON.parse(old.payload).nativeRequestDigest!==this.nativeOperation.digest)throw new Error('desktop_operation_collision');return this.confirm(actor,this.nativeOperation.id,signal)}}
     if(action==='list'){const tasks=(this.db.prepare('SELECT * FROM tasks').all() as Row[]).filter(row=>{try{this.owned(actor,row.id);return true}catch{return false}});return{status:'completed',text:JSON.stringify(tasks.map(row=>({id:row.id,...JSON.parse(row.input),version:row.version,state:row.state,authorized:row.authorized===row.version,next:row.planned,consumed:row.consumed})))}}
     if(action==='get'||action==='history'){const row=this.owned(actor,value),runs=this.db.prepare('SELECT * FROM runs WHERE task=? ORDER BY planned').all(value) as Row[];return{status:'completed',text:JSON.stringify(action==='get'?row:runs.map(run=>({...run,deliveries:(this.db.prepare("SELECT id,state,receipt FROM events WHERE id LIKE ?").all(run.id+':%') as Row[]).map(event=>({...event,...(event.receipt&&this.execution.status?{items:this.execution.status(JSON.parse(run.actor),JSON.parse(event.receipt))}:{})}))})))}}
@@ -106,9 +110,13 @@ export class AutomationService {
         mutations.push({action:item.action,id:old?.id??randomUUID(),version:old?.version??0,...(input?{input}:{})})
       }
       if(new Set(mutations.map(item=>item.id)).size!==mutations.length)throw new Error('duplicate_task_mutation')
-      const proposed=this.proposal(actor,{mutations});return desktopFull(actor)?this.confirm(actor,JSON.parse(proposed.text).token,signal):proposed
+      const autoExecution=mutations.some(item=>item.input?.mode==='auto')?{
+        cwd,digest:entryScope(actor),
+        instruction:'确认变更时，同时授权保存后的任务按所列执行器、要求和时间规则在此目录运行。',
+      }:undefined
+      const proposed=this.proposal(actor,{mutations,autoExecution});return desktopFull(actor)?this.confirm(actor,JSON.parse(proposed.text).token,signal):proposed
     }
-    return{status:'completed',text:'请直接描述任务、执行时间和是否自动执行，我会先给出预览。也可使用 /schedule list 查看任务；get/history <任务编号> 查看详情或记录；confirm/cancel <令牌> 确认或取消；authorize <任务编号> 单独申请自动执行授权；execute/reject <执行编号> 决定本次执行。'}
+    return{status:'completed',text:'请直接描述任务、执行时间和是否自动执行。确认 auto 任务的创建或修改时会同时授予该版本的执行权限。也可使用 /schedule list 查看任务；get/history <任务编号> 查看详情或记录；confirm/cancel <令牌> 确认或取消；authorize <任务编号> 为待授权的旧任务申请授权；execute/reject <执行编号> 决定本次执行。'}
   }
   private proposal(actor:TrustedActor,payload:unknown){const token=this.nativeOperation?.id??randomUUID();if(this.nativeOperation)payload={...(payload as object),nativeRequestDigest:this.nativeOperation.digest};this.db.prepare("INSERT INTO proposals VALUES(?,?,?,?,'pending',NULL)").run(token,binding(actor),JSON.stringify(payload),this.now()+900000);return{status:'completed' as const,text:JSON.stringify({status:'confirmation_required',token,payload,confirm:'/schedule confirm '+token,expiresAt:this.now()+900000})}}
   private async confirm(actor:TrustedActor,token:string,signal:AbortSignal):Promise<ConversationResult>{
@@ -116,26 +124,54 @@ export class AutomationService {
     if(!row||row.expires<=this.now())throw new Error('task_confirmation_mismatch')
     if(row.state!=='pending')return{status:row.state==='completed'?'completed':'unknown',text:row.result??'提案已消费，不会重复变更。'}
     const payload=JSON.parse(row.payload)
-    for(const item of payload.mutations??[]){if(item.action!=='create'&&this.owned(actor,item.id).version!==item.version)throw new Error('task_version_changed');if(this.db.prepare("SELECT 1 FROM runs WHERE task=? AND state='running'").get(item.id))throw new Error('task_execution_busy')}
-    this.db.prepare("UPDATE proposals SET state='applying' WHERE token=?").run(token);const completed:string[]=[]
+    const mutations:Mutation[]=payload.mutations??[]
+    const autoScope=payload.autoExecution as {cwd:string;digest:string}|undefined
+    const grantsAuto=Boolean(autoScope||desktopFull(actor)&&payload.nativeRequestDigest)
+    const cwd=autoScope?await this.authorize(actor):actor.cwd
+    if(autoScope&&(path.relative(autoScope.cwd,cwd)!==''||autoScope.digest!==entryScope(actor)))throw new Error('task_confirmation_scope_changed')
+    const taskActor={...actor,cwd}
+    const grantTask=payload.grant?this.owned(actor,payload.grant):undefined
+    if(grantTask){
+      if(grantTask.version!==payload.version||grantTask.state==='deleted')throw new Error('task_version_changed')
+      await this.execution.authorize((JSON.parse(grantTask.input) as TaskInput).executor,JSON.parse(grantTask.actor))
+    }
+    for(const item of mutations)if(item.input?.mode==='auto'&&grantsAuto)await this.execution.authorize(item.input.executor,taskActor)
+    for(const item of mutations){
+      if(item.action!=='create'&&this.owned(actor,item.id).version!==item.version)throw new Error('task_version_changed')
+      if(this.db.prepare("SELECT 1 FROM runs WHERE task=? AND state='running'").get(item.id))throw new Error('task_execution_busy')
+    }
+    signal.throwIfAborted()
+    this.db.prepare("UPDATE proposals SET state='applying' WHERE token=?").run(token);const completed:string[]=[],authorized:string[]=[]
     try{
-      if(payload.grant){const task=this.owned(actor,payload.grant);if(task.version!==payload.version||task.state==='deleted')throw new Error('task_version_changed');this.db.prepare("UPDATE tasks SET authorized=version,state='active' WHERE id=?").run(task.id);completed.push(task.id)}
-      for(const item of payload.mutations??[] as Mutation[]){
+      if(grantTask){this.db.prepare("UPDATE tasks SET authorized=version,state='active' WHERE id=?").run(grantTask.id);completed.push(grantTask.id);authorized.push(grantTask.id)}
+      for(const item of mutations){
         signal.throwIfAborted()
         if(item.action!=='create'){
           const task=this.owned(actor,item.id)
+          if(this.db.prepare("SELECT 1 FROM runs WHERE task=? AND state='running'").get(item.id))throw new Error('task_execution_busy')
           this.db.prepare("UPDATE tasks SET version=version+1,state='paused',authorized=0 WHERE id=?").run(item.id)
           this.db.prepare("UPDATE runs SET state='cancelled' WHERE task=? AND state IN ('queued','awaiting_auth')").run(item.id)
           if(task.arm){const arm=this.db.prepare('SELECT wake FROM arms WHERE session=?').get(task.arm) as Row|undefined;if(arm?.wake)await this.schedule.delete(JSON.parse(arm.wake));this.db.prepare("UPDATE arms SET state='cancelled' WHERE session=?").run(task.arm)}
         }
         if(item.action==='delete')this.db.prepare("UPDATE tasks SET state='deleted',planned=NULL,arm=NULL WHERE id=?").run(item.id)
         else{
-          const input=item.input as TaskInput;validateTask(input);const state=input.mode==='auto'&&!desktopFull(actor)?'awaiting_authorization':'active',nextVersion=item.version+1
-          this.db.prepare('INSERT INTO tasks(id,actor,input,version,state,authorized,consumed,planned,arm) VALUES(?,?,?,?,?,0,0,?,NULL) ON CONFLICT(id) DO UPDATE SET actor=excluded.actor,input=excluded.input,version=excluded.version,state=excluded.state,authorized=0,consumed=0,planned=excluded.planned,arm=NULL').run(item.id,JSON.stringify(actor),JSON.stringify(input),nextVersion,state,new Date(input.rule.first).toISOString());if(desktopFull(actor)&&input.mode==='auto')this.db.prepare('UPDATE tasks SET authorized=version WHERE id=?').run(item.id)
+          const input=item.input as TaskInput;validateTask(input)
+          const nextVersion=item.version+1,auto=input.mode==='auto'
+          const grant=auto&&grantsAuto
+          const state=auto&&!grant?'awaiting_authorization':'active'
+          this.db.prepare('INSERT INTO tasks(id,actor,input,version,state,authorized,consumed,planned,arm) VALUES(?,?,?,?,?,?,0,?,NULL) ON CONFLICT(id) DO UPDATE SET actor=excluded.actor,input=excluded.input,version=excluded.version,state=excluded.state,authorized=excluded.authorized,consumed=0,planned=excluded.planned,arm=NULL').run(item.id,JSON.stringify(grant?taskActor:actor),JSON.stringify(input),nextVersion,state,grant?nextVersion:0,new Date(input.rule.first).toISOString())
+          if(grant)authorized.push(item.id)
         }
         completed.push(item.id);this.db.prepare('UPDATE proposals SET result=? WHERE token=?').run(JSON.stringify({completed}),token)
       }
-      await this.reconcileImpl();const result={status:'completed' as const,text:JSON.stringify({completed,autoExecution:desktopFull(actor)?'原生所有者完整权限：auto 已授权；显式 confirm 模式仍按次确认。':'创建/修改确认不会授权自动执行；auto 还需 /schedule authorize <id> 并确认范围。'})};this.db.prepare("UPDATE proposals SET state='completed',result=? WHERE token=?").run(JSON.stringify(result),token);return result
+      await this.reconcileImpl()
+      const active=authorized.filter(id=>this.owned(actor,id).state!=='paused')
+      const legacy=mutations.some(item=>item.input?.mode==='auto')&&!grantsAuto
+      const autoExecution=authorized.length
+        ?'已授予所列任务版本的自动执行权限。'+(active.length!==authorized.length?'其中有任务已暂停，请用 /schedule list 核对状态。':'')
+        :legacy?'此预览先于合并授权，旧任务仍需 /schedule authorize <id> 并确认。':undefined
+      const result={status:'completed' as const,text:JSON.stringify({completed,autoExecution})}
+      this.db.prepare("UPDATE proposals SET state='completed',result=? WHERE token=?").run(JSON.stringify(result),token);return result
     }catch{this.db.prepare("UPDATE proposals SET state='unknown' WHERE token=?").run(token);return{status:'unknown',text:'任务变更部分结果未确认，已保留各任务及完成项。请 list/status 核对，不会自动重复整批。'}}
   }
   reconcile(){return this.serial(()=>this.reconcileImpl())}
@@ -155,8 +191,8 @@ export class AutomationService {
     const catalog=await this.schedule.catalog()
     for(const task of this.db.prepare("SELECT * FROM tasks WHERE state='active' AND planned IS NOT NULL").all() as Row[]){
       try{
-        const actor=JSON.parse(task.actor) as TrustedActor,input=JSON.parse(task.input) as TaskInput;await this.authorize(actor)
-        if(input.mode==='auto'&&task.authorized!==task.version)throw new Error('task_execution_not_authorized')
+        const actor=JSON.parse(task.actor) as TrustedActor,input=JSON.parse(task.input) as TaskInput,cwd=await this.authorize(actor)
+        if(input.mode==='auto'&&(task.authorized!==task.version||path.relative(actor.cwd,cwd)!==''))throw new Error('task_execution_not_authorized')
         const wake=await this.arm(task,catalog),receipts=await this.schedule.history(wake),receipt=receipts.find(row=>row.scheduledAt===wake.scheduledAt&&row.messageId&&Number.isFinite(Date.parse(row.deliveredAt)))
         if(!receipt){if(wake.status==='inactive')throw new Error('official_wake_receipt_missing');continue}
         const now=this.now();if(Date.parse(receipt.scheduledAt)>now)throw new Error('future_wake_receipt')
@@ -186,8 +222,12 @@ export class AutomationService {
   private async drain(){
     for(;;){if(this.stop.signal.aborted)return;const row=this.db.prepare("SELECT * FROM runs WHERE state='queued' ORDER BY planned,id LIMIT 1").get() as Row|undefined;if(!row)return
       const task=this.db.prepare('SELECT * FROM tasks WHERE id=?').get(row.task) as Row|undefined,input=JSON.parse(row.input) as TaskInput,actor=JSON.parse(row.actor) as TrustedActor
-      if(!task||task.version!==row.version||['deleted','paused','awaiting_authorization'].includes(task.state)){this.db.prepare("UPDATE runs SET state='cancelled' WHERE id=?").run(row.id);continue}
-      try{await this.authorize(actor);if(!this.execution.available(input.executor))throw new Error('executor_unavailable')}
+      if(!task||task.version!==row.version||['deleted','paused','awaiting_authorization'].includes(task.state)||input.mode==='auto'&&task.authorized!==row.version){this.db.prepare("UPDATE runs SET state='cancelled' WHERE id=?").run(row.id);continue}
+      try{
+        const cwd=await this.authorize(actor)
+        if(input.mode==='auto'&&path.relative(actor.cwd,cwd)!=='')throw new Error('task_confirmation_scope_changed')
+        if(!this.execution.available(input.executor))throw new Error('executor_unavailable')
+      }
       catch{this.db.prepare("UPDATE runs SET state='failed',result=? WHERE id=?").run(JSON.stringify({error:'authorization_or_executor_unavailable'}),row.id);continue}
       if(this.db.prepare("UPDATE runs SET state='running' WHERE id=? AND state='queued' AND EXISTS(SELECT 1 FROM tasks WHERE id=runs.task AND version=runs.version AND state NOT IN ('deleted','paused','awaiting_authorization'))").run(row.id).changes!==1)continue
       this.notify(row.id+':started',actor,{status:'completed',text:'定时任务开始：'+input.title+'\n执行 ID：'+row.id});await this.flushDeliveries()

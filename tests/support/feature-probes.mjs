@@ -1,7 +1,7 @@
 import {DatabaseSync} from 'node:sqlite'
 import {startMockGitHttp} from './mock-git-http.mjs'
 import assert from 'node:assert/strict'
-import { writeFile, mkdir, readFile } from 'node:fs/promises'
+import { writeFile, mkdir, readFile, stat } from 'node:fs/promises'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import path from 'node:path'
@@ -21,7 +21,7 @@ export async function verifyFeatures({ post, message, settled, received, platfor
   const options = { chat: 'oc_features' }
   const readRows=(sql,...args)=>{const db=new DatabaseSync(path.join(home,'plugins/telebot-automation/automation.sqlite'),{readOnly:true});try{return db.prepare(sql).all(...args)}finally{db.close()}}
   const tokenOf=text=>{assert(!text.trim().startsWith('{'),text);const token=text.match(/\/(?:publish|schedule|bitable) confirm ([a-f0-9-]{36})/)?.[1];assert(token,text);return token}
-  const latestTask=()=>readRows('SELECT id FROM tasks ORDER BY rowid DESC LIMIT 1')[0].id
+  const latestTask=()=>readRows('SELECT id FROM tasks ORDER BY rowid DESC LIMIT 1')[0]?.id
   const historyOf=id=>readRows('SELECT * FROM runs WHERE task=? ORDER BY planned',id)
 
   const send = async (id, text, extra = options) => { const payload = message(id, text, extra); payload.event.message.chat_type = 'p2p'; assert.equal((await post(payload)).status, 200); await settled(id); return received(id) }
@@ -60,22 +60,34 @@ export async function verifyFeatures({ post, message, settled, received, platfor
   check('P5 source-preserving batch publication and separately confirmed specific-file Git push execute through the installed official Shell against a loopback HTTP bare fixture')
   const task={title:'synthetic native-clock coding',prompt:'isolated native scheduled change',mode:'auto',executor:'codex_apply',catchUp:'run_once',rule:{kind:'once',first:new Date(Date.now()+3000).toISOString(),timeZone:'Asia/Shanghai',interval:1}}
   await send('task_propose','/schedule create '+JSON.stringify(task))
-  const taskProposal={token:tokenOf(bodyOf('task_propose'))};assert(bodyOf('task_propose').includes('尚未执行'))
+  const taskProposal={token:tokenOf(bodyOf('task_propose'))}
+  assert(bodyOf('task_propose').includes('尚未执行')&&bodyOf('task_propose').includes('自动执行授权'))
+  assert(bodyOf('task_propose').includes(workspace)&&bodyOf('task_propose').includes(task.prompt))
+  assert.equal(latestTask(),undefined)
   await send('task_create','/schedule confirm '+taskProposal.token)
   const taskId=latestTask();assert(bodyOf('task_create').includes(taskId))
-  await send('task_list_before_auth','/schedule list')
-  assert(bodyOf('task_list_before_auth').includes('等待自动执行授权'));assert.equal(readRows('SELECT state FROM tasks WHERE id=?',taskId)[0].state,'awaiting_authorization')
-  await send('task_auth','/schedule authorize '+taskId)
-  const grant={token:tokenOf(bodyOf('task_auth'))}
-  await send('task_auth_confirm','/schedule confirm '+grant.token)
+  const [savedTask]=readRows('SELECT version,authorized FROM tasks WHERE id=?',taskId)
+  assert.equal(savedTask.authorized,savedTask.version)
   let history
   await eventually(async()=>{await new Promise(resolve=>setTimeout(resolve,250));await send('task_history_'+Date.now(),'/schedule history '+taskId);const posts=platform.sent.filter(row=>row.replyTo.startsWith('om_task_history_'));try{assert(!JSON.parse(posts.at(-1).body.content).zh_cn.content[0][0].text.trim().startsWith('['));history=historyOf(taskId);return history.some(row=>row.state==='completed')}catch{return false}},20000)
   assert.equal(history.length,1)
   await eventually(()=>platform.sent.some(row=>row.replyTo==='om_task_create'&&row.body.msg_type==='file'),15000)
-  await send('task_repeat_grant','/schedule confirm '+grant.token)
+  await send('task_repeat_confirmation','/schedule confirm '+taskProposal.token)
   await send('task_history_final','/schedule history '+taskId)
   assert.equal(historyOf(taskId).length,1)
-  check('P5/P6 installed reports and separately authorized automation use official one-shot timing, a structured receipt, one coding execution and durable artifact delivery')
+  check('P6 a single Feishu creation confirmation authorizes the saved Codex write, official wake, one execution and durable delivery')
+  const inspectTask={...task,title:'scheduled read-only Codex',executor:'codex_inspect',prompt:'inspect without changing the workspace',rule:{...task.rule,first:new Date(Date.now()+2000).toISOString()}}
+  const codingArtifact=path.join(workspace,'codex-artifact.txt'),beforeInspect=await stat(codingArtifact)
+  await send('inspect_task_propose','/schedule create '+JSON.stringify(inspectTask))
+  assert(bodyOf('inspect_task_propose').includes('Codex 只读检查'))
+  await send('inspect_task_create','/schedule confirm '+tokenOf(bodyOf('inspect_task_propose')))
+  const inspectId=latestTask()
+  await eventually(()=>historyOf(inspectId)[0]?.state==='completed',20000)
+  const inspection=JSON.parse(historyOf(inspectId)[0].result)
+  assert(inspection.text.includes('isolated native connector result'))
+  assert.equal(inspection.artifacts?.length??0,0)
+  assert.equal((await stat(codingArtifact)).mtimeMs,beforeInspect.mtimeMs)
+  check('P6 an authorized scheduled Codex inspection runs read-only in the saved workspace')
   model.toolCases.set('TASK_REPORT',{name:'web_fetch',arguments:{url:'https://fixture.invalid/research'},then:{name:'write_report',arguments:{filename:'task-research.md',content:'synthetic-web-evidence report'}}})
   const researchTask={...task,title:'restricted research',prompt:'TELEBOT_TEST:TASK_REPORT',mode:'confirm',executor:'research',rule:{...task.rule,first:new Date(Date.now()+1500).toISOString()}}
   await send('research_propose','/schedule create '+JSON.stringify(researchTask));const researchProposal={token:tokenOf(bodyOf('research_propose'))}
@@ -125,16 +137,33 @@ export async function verifyFeatures({ post, message, settled, received, platfor
   await send('base_pending','/feishu '+JSON.stringify({resource:'test-table',action:'delete',params:{records:[{record_id:pendingRecord}]}}))
   const pendingToken=tokenOf(bodyOf('base_pending'))
   const beforeManagement=model.requests.length
-  await send('base_remove','移除多维表格 https://fixture.feishu.cn/base/test-base')
-  assert(received('base_remove').body.content.includes('未删除'));assert.equal(platform.records.size,1)
-  await send('base_add','添加多维表格链接 https://fixture.feishu.cn/base/test-base')
-  assert(received('base_add').body.content.includes('已接入'))
-  await send('base_stale_confirm','/feishu confirm '+pendingToken)
-  assert(received('base_stale_confirm').body.content.includes('已取消'));assert.equal(platform.records.size,1)
+  const decideBase=async id=>{
+    let view,receipt
+    await eventually(()=>view=platform.sent.find(row=>row.replyTo==='om_'+id&&row.body.msg_type==='interactive'&&JSON.parse(row.body.content).header?.title?.content==='飞书资源库权限确认'),10000)
+    const value=JSON.parse(view.body.content).elements[1].actions[0].value
+    const token=message(id,'',options).header.token
+    assert.equal((await post({schema:'2.0',header:{app_id:'cli_test',event_type:'card.action.trigger',event_id:'card_'+id,token},
+      event:{operator:{open_id:'ou_alice'},context:{open_chat_id:options.chat,open_message_id:view.messageId},action:{value}}})).status,200)
+    await eventually(()=>receipt=platform.sent.find(row=>row.replyTo===view.messageId),10000)
+    return JSON.parse(receipt.body.content).elements[0].content
+  }
+  await send('base_remove','移除多维表格 https://fixture.feishu.cn/base/test-base?table=test-table')
+  assert.match(await decideBase('base_remove'),/原始内容保留/);assert.equal(platform.records.size,1)
+  await send('base_add','添加多维表格链接 https://fixture.feishu.cn/base/test-base?table=test-table')
+  assert.match(await decideBase('base_add'),/保存并读回/)
+  let staleAttempt=0
+  await eventually(async()=>{
+    const id='base_stale_confirm_'+ ++staleAttempt
+    await send(id,'/feishu confirm '+pendingToken)
+    const result=bodyOf(id)
+    if(result.includes('会话正在执行'))return false
+    assert.match(result,/已取消/);return true
+  },10000)
+  assert.equal(platform.records.size,1)
   await send('base_list','查看已接入的多维表格链接')
   assert(received('base_list').body.content.includes('test-base'))
   assert.equal(model.requests.length,beforeManagement)
-  check('Base links add/remove through trusted natural language without a model; unlink preserves remote records and invalidates pending writes')
+  check('Base links add/remove through trusted natural language and owned cards without a model; unlink preserves remote records and invalidates pending writes')
 
   // The actual native tool invokes the official question service; the channel
   // answer must bypass its still-running Agent without releasing a foreign Actor.

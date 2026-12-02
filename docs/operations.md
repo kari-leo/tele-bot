@@ -26,7 +26,8 @@
 | /compact | 调用官方上下文压缩；会话须空闲，无参数，摘要可能使用当前模型 |
 | /permission、/setting | 查看会话权限和设置，全局设置在官方页面修改 |
 | /send 绝对路径 | 发送当前工作区内通过校验的文件 |
-| /bitable list、/bases list | 查看已登记表格和 Base；也可自然语言增删 Base 链接 |
+| `/resources list`、`/resources inspect <链接或别名>` | 查看已登记的飞书资源及有效权限来源 |
+| `/bitable list`、`/bases list` | 查看已登记表格和 Base。对话中可按数据表申请登记或移除，发起人在卡片上确认 |
 | `/codex history [关键词]`、`/codex history --archived [关键词]` | 飞书本人私聊打开历史卡片，点击查看详情、翻页或刷新。也可用 `/codex history <序号>`、`/codex history --next`、`/codex read <会话ID>` 或 `/codex read --next`。 |
 | 「继续此会话」按钮、`/codex resume <序号或会话ID> <任务>` | 点按钮后，在 10 分钟内直接发送一条文字任务或回复任务卡片，在原会话的允许工作区继续一轮。可以发「取消」退出，或用 `/new` 另开会话。未点继续时，新普通对话会使旧卡片失效。 |
 | /schedule list、get、history、status | 查询任务、执行及投递记录 |
@@ -47,7 +48,7 @@
 
 - **Codex**：inspect/plan 强制只读，飞书 apply 先确认。明确的飞书续聊命令仅授权绑定消息、原会话、原目录及任务的一轮执行。同一消息去重。归档线程只读，续聊显式启用工作区写沙箱并关闭 Shell 网络。执行上限 20 分钟，Skill 使用冻结运行副本，产物另核验大小与哈希。
 - **报告/发布**：报告只新建；发布保持原文正文；Git 单独冻结并授权指定文件、HEAD、分支和远端。覆盖、移动、隔离删除先预览并保留恢复副本，unknown 不重推。
-- **自动化**：remind 只提醒；飞书 auto 创建/修改后另需本人执行预授权，confirm 到点逐次确认。原生完整权限可内部授权 auto，显式 confirm 仍按次确认。任务独立执行，修改撤销旧授权。
+- **自动化**。`remind` 只提醒。创建或修改 `auto` 任务时，确认一次预览便授权该版本到期执行。原生完整权限可按入口策略直接授权。`confirm` 到期逐次确认。定时 Codex 要用 Telebot 的 `codex_inspect` 或 `codex_apply` 执行器，任务正文直接写要求，目录取自创建会话。旧版已保存但待授权的任务仍可用 `/schedule authorize <任务编号>`。
 - **恢复与范围**：skip/run_once/ask 决定迟到处理，weekday 为周一=0，首次时间带时区。授权用户默认可用任意实际存在目录，显式受限原生入口仍受限。stop 只停本次执行，retry-delivery 只恢复待投递或明确失败项。
 - **顾问/知识库**：顾问是可选无状态第二意见，不可用时主任务可继续。知识库由上游管理，附件不自动入库。
 

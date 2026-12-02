@@ -84,7 +84,7 @@ test('invalid nonempty resource JSON identifies the field and retains unsaved ed
  await act(async()=>{await view.root.root.findByType('form').props.onSubmit({preventDefault(){}})})
  assert.equal(view.calls.filter(x=>x.action==='save').length,0)
  assert.equal(view.input('business.resourcesJson').props.value,'{')
- assert.match(text(view.root.toJSON()),/文档、日历和任务白名单.*JSON/)
+ assert.match(text(view.root.toJSON()),/飞书资源库与权限.*JSON/)
  assert(!text(view.root.toJSON()).includes('Unexpected end'))
 })
 

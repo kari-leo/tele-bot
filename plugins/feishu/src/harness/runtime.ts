@@ -19,7 +19,7 @@ import { FeishuMessages } from '../domain/messages.js'
 import { registerMessageTool } from './messages.js'
 import { composeReply } from '../domain/replies.js'
 
-export async function startChannel(ctx: Context, config: Config, sharedDelivery?: FeishuApi, deferStart = false): Promise<{ busy(): boolean; hold(): () => void; start(): void }> {
+export async function startChannel(ctx: Context, config: Config, sharedDelivery?: FeishuApi, deferStart = false, wikiConfirmations?: import('../domain/types.js').WikiConfirmationPort): Promise<{ busy(): boolean; hold(): () => void; start(): void }> {
   if (!(ctx.telebotCore instanceof TelebotCore)) throw new Error('telebot_core_identity_mismatch')
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(config.appId)) throw new Error('feishu_app_id_required')
   if (!/^\/[A-Za-z0-9_/-]+$/.test(config.webhookPath) || config.webhookPath.endsWith('/')) throw new Error('invalid_feishu_webhook_path')
@@ -54,7 +54,7 @@ export async function startChannel(ctx: Context, config: Config, sharedDelivery?
     scope.effect(() => async () => { await reminders?.dispose(); reminders = undefined })
   })
   let channelUnavailable = false
-  const channel = new FeishuChannel({ repository, agent, commands: agent.commands, features: ctx.telebotCore, files,
+  const channel = new FeishuChannel({ repository, agent, commands: agent.commands, features: ctx.telebotCore, files, wikiConfirmations,
     reminders: { command: entry => { if (!reminders) throw new Error('official_schedule_required'); return reminders.command(entry) } },
     workspace: new Workspaces([workspace]), delivery },
   { ...config, workspace, preset: config.agentPreset || undefined, provider: config.provider || undefined, model: config.model || undefined },

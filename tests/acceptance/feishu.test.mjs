@@ -105,7 +105,8 @@ test('ordinary replies deliver local image and script links once, rewrite unavai
   await writeFile(script, 'print("synthetic")')
   const {store,filename}=await repository(t), files=new FileTransfers(directory,async()=>{throw Error('No downloads')})
   cleanup(t,()=>files.close())
-  const text=`![月夜](<${image}>)\n[脚本](<${script}>)\n[重复](<${script}>)\n[已删除](<${path.join(directory,'gone.log')}>)\n[网页](https://example.com)`
+  const markdownPath = filename => filename.replaceAll(path.sep, '/')
+  const text=`![月夜](<${markdownPath(image)}>)\n[脚本](<${markdownPath(script)}>)\n[重复](<${markdownPath(script)}>)\n[已删除](<${markdownPath(path.join(directory,'gone.log'))}>)\n[网页](https://example.com)`
   const agent=fakeAgent({run:async()=>({status:'completed',text,presentedFiles:[{path:image}]})})
   const channel=new FeishuChannel({repository:store,agent,files,delivery:{}},settings)
   store.accept(event('local-files'),{...settings,workspace:directory});await channel.process(store.claim([]))

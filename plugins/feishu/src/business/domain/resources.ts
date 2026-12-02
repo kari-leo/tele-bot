@@ -1,23 +1,28 @@
 import type { ApiGrant, ResourceKind, TrustedActor } from './authorization.js'
 import { authorizeApi, collectPages } from './authorization.js'
+import { lookupWikiNode, WikiNodes } from './wiki.js'
+import { resourceLink } from './resource-links.js'
+import { appendWikiContent, validateWikiContent, verifyWikiContent, wikiContent, type WikiContentReceipt } from './wiki-content.js'
 
-export interface Resource { alias: string; name?: string; baseName?: string; kind: ResourceKind; id: string; tableId?: string; format?: 'docx' | 'wiki' | 'sheets' | 'drive'; ranges?: string[]; identity: 'tenant'; tokenRef: 'FEISHU_APP_TENANT'; expiresAt: number; capabilities: string[] }
-export interface Operation { resource: string; action: 'inspect' | 'query' | 'create' | 'update' | 'delete'; params: Record<string, any>; frozenResource?: string }
+export interface Resource { alias: string; name?: string; baseName?: string; kind: ResourceKind; id: string; tableId?: string; format?: 'docx' | 'wiki' | 'sheets' | 'drive'; ranges?: string[]; sources?: string[]; identity: 'tenant'; tokenRef: 'FEISHU_APP_TENANT'; expiresAt: number; capabilities: string[] }
+export interface Operation { resource: string; action: 'inspect' | 'query' | 'create' | 'update' | 'delete' | 'move' | 'append'; params: Record<string, any>; frozenResource?: string }
 export interface ApiPort { request(method: string, route: string, body?: unknown, signal?: AbortSignal, write?: boolean): Promise<Record<string, any>> }
 export function validateResources(resources: unknown): asserts resources is Resource[] {
   if (!Array.isArray(resources) || resources.length > 500) throw new Error('resource_array_required')
-  const keys = new Set(['alias','name','baseName','kind','id','tableId','format','ranges','identity','tokenRef','expiresAt','capabilities'])
+  const keys = new Set(['alias','name','baseName','kind','id','tableId','format','ranges','sources','identity','tokenRef','expiresAt','capabilities'])
   for (const row of resources) {
     if (!row || typeof row !== 'object' || Object.keys(row).some(key => !keys.has(key))) throw new Error('resource_metadata_only_no_literal_credentials')
-    if (typeof row.alias !== 'string' || !row.alias.trim() || row.alias.length > 128 || !['documents','bitable','calendar','tasks'].includes(row.kind)) throw new Error('invalid_resource_configuration')
+    if (typeof row.alias !== 'string' || !row.alias.trim() || row.alias.length > 128 || !['documents','wiki','bitable','calendar','tasks'].includes(row.kind)) throw new Error('invalid_resource_configuration')
     if (row.identity !== 'tenant' || row.tokenRef !== 'FEISHU_APP_TENANT') throw new Error('application_identity_required')
     if (row.name !== undefined && (typeof row.name !== 'string' || !row.name.trim() || row.name.length > 256)) throw new Error('invalid_resource_name')
     if (row.baseName !== undefined && (typeof row.baseName !== 'string' || !row.baseName.trim() || row.baseName.length > 256)) throw new Error('invalid_resource_name')
-    const resourceId = row.kind === 'calendar' ? /^[\w.@:-]{1,256}$/ : /^[\w.:-]{1,256}$/
+    const resourceId = row.kind === 'wiki' ? /^[\w-]{1,128}$/ : row.kind === 'calendar' ? /^[\w.@:-]{1,256}$/ : /^[\w.:-]{1,256}$/
     if (typeof row.id !== 'string' || !resourceId.test(row.id) || (row.tableId !== undefined && (typeof row.tableId !== 'string' || !/^[\w.:-]{1,256}$/.test(row.tableId)))) throw new Error('invalid_resource_identifier')
     if (!Number.isFinite(row.expiresAt) || !Array.isArray(row.capabilities) || row.capabilities.some((value: unknown) => typeof value !== 'string')) throw new Error('invalid_resource_grant')
     if (row.format !== undefined && !['docx','wiki','sheets','drive'].includes(row.format)) throw new Error('invalid_document_format')
     if (row.ranges !== undefined && (!Array.isArray(row.ranges) || row.ranges.some((value: unknown) => typeof value !== 'string'))) throw new Error('invalid_sheet_ranges')
+    if (row.sources !== undefined && (!Array.isArray(row.sources) || row.sources.length > 20 ||
+      new Set(row.sources).size !== row.sources.length || row.sources.some((source: string) => resourceLink(source).url !== source))) throw new Error('invalid_resource_sources')
   }
 }
 const id = (value: unknown) => { if (typeof value !== 'string' || !/^[\w.@:-]{1,256}$/.test(value)) throw new Error('invalid_resource_identifier'); return encodeURIComponent(value) }
@@ -30,14 +35,34 @@ export class Resources {
     const resource = this.configured(operation.resource)
     const grant: ApiGrant = { kind: resource.identity, expiresAt: resource.expiresAt,
       capabilities: resource.capabilities, resources: [operation.resource] }
-    authorizeApi(actor, this.admins, { kind: resource.kind, action: ['inspect', 'query'].includes(operation.action) ? 'read' : operation.action, resource: operation.resource }, grant, Date.now())
+    let action: string = ['inspect', 'query'].includes(operation.action) ? 'read' : operation.action
+    if (resource.kind === 'documents' && action === 'append') action = 'update'
+    if (resource.kind === 'wiki' && action === 'update' && !resource.capabilities.includes('wiki.update')) action = 'rename'
+    if (resource.kind === 'wiki' && action === 'append' && resource.capabilities.includes('wiki.update')) action = 'update'
+    authorizeApi(actor, this.admins, { kind: resource.kind, action, resource: operation.resource }, grant, Date.now())
+    if (resource.kind === 'wiki' && action === 'create' && (operation.params?.text !== undefined || operation.params?.blocks !== undefined)) {
+      authorizeApi(actor, this.admins, { kind: 'wiki', action: resource.capabilities.includes('wiki.update') ? 'update' : 'append', resource: operation.resource }, grant, Date.now())
+    }
     return resource
   }
   configured(value: string): Resource {
     let reference = value, table: string | undefined
     if (/^https:\/\//.test(reference)) {
       const url = new URL(reference)
-      if (!['feishu.cn', 'larksuite.com'].some(host => url.hostname === host || url.hostname.endsWith('.' + host))) throw new Error('untrusted_resource_link')
+      if (url.username || url.password || url.port || !['feishu.cn', 'larksuite.com'].some(host => url.hostname === host || url.hostname.endsWith('.' + host))) throw new Error('untrusted_resource_link')
+      if (!url.pathname.startsWith('/sheets/')) {
+        const link = resourceLink(reference)
+        const matches = this.resources.filter(row => row.sources?.some(source => {
+          const saved = resourceLink(source)
+          return saved.type === link.type && saved.id === link.id && (!link.tableId || row.tableId === link.tableId)
+        }) || row.id === link.id && (
+          link.type === 'base' && row.kind === 'bitable' && (!link.tableId || row.tableId === link.tableId) ||
+          link.type === 'docx' && row.kind === 'documents' && (!row.format || row.format === 'docx') ||
+          link.type === 'wiki' && (row.kind === 'wiki' || row.kind === 'documents' && row.format === 'wiki')
+        ))
+        if (matches.length !== 1) throw new Error(matches.length ? 'ambiguous_resource' : 'unknown_resource')
+        return matches[0]
+      }
       reference = url.pathname.match(/\/(?:base|docx|wiki|sheets)\/([\w-]+)/)?.[1] ?? ''
       table = url.searchParams.get('table') ?? undefined
     }
@@ -53,6 +78,7 @@ export class Resources {
   }
   async execute(actor: TrustedActor, operation: Operation, signal?: AbortSignal): Promise<Record<string, any>> {
     const resource = this.resource(actor, operation), client = this.api(resource), p = operation.params
+    if (resource.kind === 'wiki') return new WikiNodes(client, resource.id, signal).execute(operation)
     const query = operation.action === 'query', inspect = operation.action === 'inspect'
     const encode = encodeURIComponent
     const pages = async (base: string, method = 'GET', body?: unknown, itemKey = 'items') => collectPages(async cursor => {
@@ -88,9 +114,11 @@ export class Resources {
     if (resource.kind === 'documents') {
       let documentId = resource.id, format = resource.format ?? 'docx'
       if (format === 'wiki') {
-        const value = await client.request('GET', `/open-apis/wiki/v2/spaces/get_node?token=${id(resource.id)}`, undefined, signal)
-        if (inspect) return { node: value.node, source: resource.alias, known_resources_only: true }
-        documentId = value.node?.obj_token; format = value.node?.obj_type
+        if (operation.action === 'create' || operation.action === 'delete') throw new Error('wiki_document_supports_read_and_append')
+        const node = await lookupWikiNode(client, resource.id, signal)
+        if (inspect && node?.obj_type !== 'docx') return { node, source: resource.alias, known_resources_only: true }
+        if (node?.obj_type === 'docx' && node.node_type !== 'origin') throw new Error('wiki_content_requires_original_docx')
+        documentId = node?.obj_token; format = node?.obj_type === 'sheet' ? 'sheets' : node?.obj_type
         if (!['docx', 'sheets'].includes(format)) throw new Error('unsupported_wiki_object_type')
       }
       if (format === 'sheets') {
@@ -106,6 +134,7 @@ export class Resources {
       if (inspect) return client.request('GET', base, undefined, signal)
       if (query) return pages(base + '/blocks')
       if (operation.action === 'create') return client.request('POST', '/open-apis/docx/v1/documents', { title: String(p.title ?? ''), folder_token: resource.id }, signal)
+      if (operation.action === 'append') return { documentId, wikiContent: await appendWikiContent(client, String(documentId), wikiContent(p)!, signal) }
       if (operation.action === 'update') {
         if (typeof p.text !== 'string' || !p.text.trim() || p.text.length > 120000) throw new Error('invalid_document_text')
         const children = p.text.split('\n').map((text: string) => ({ block_type: 2, text: { elements: [{ text_run: { content: text } }] } }))
@@ -156,6 +185,20 @@ export class Resources {
   }
   async snapshots(actor: TrustedActor, operation: Operation, signal?: AbortSignal): Promise<unknown> {
     const resource = this.resource(actor, operation)
+    if (resource.kind === 'wiki') return new WikiNodes(this.api(resource), resource.id, signal).snapshot(operation)
+    if (resource.kind === 'documents' && resource.format === 'wiki' && (operation.action === 'create' || operation.action === 'delete')) throw new Error('wiki_document_supports_read_and_append')
+    if (resource.kind === 'documents' && operation.action === 'append') {
+      const content = wikiContent(operation.params)
+      if (!content) throw new Error('wiki_content_required')
+      validateWikiContent(content)
+      const client = this.api(resource)
+      const source = resource.format === 'wiki' ? await lookupWikiNode(client, resource.id, signal) : undefined
+      if (source && (source.obj_type !== 'docx' || source.node_type !== 'origin') || !source && resource.format && resource.format !== 'docx') throw new Error('wiki_content_requires_original_docx')
+      const documentId = source?.obj_token ?? resource.id
+      const { document } = await client.request('GET', `/open-apis/docx/v1/documents/${id(documentId)}`, undefined, signal)
+      if (document?.document_id !== documentId) throw new Error('document_readback_missing')
+      return { documentId, title: document.title }
+    }
     if (resource.kind !== 'bitable' || operation.action === 'create') return null
     if (!Array.isArray(operation.params.records)) throw new Error('records_required')
     const base = `/open-apis/bitable/v1/apps/${id(resource.id)}/tables/${id(resource.tableId)}/records/`
@@ -169,6 +212,7 @@ export class Resources {
   }
   async verify(actor: TrustedActor, operation: Operation, result: Record<string, any>, signal?: AbortSignal): Promise<unknown> {
     const resource = this.resource(actor, operation)
+    if (resource.kind === 'wiki') return new WikiNodes(this.api(resource), resource.id, signal).verify(operation, result)
     if (resource.kind !== 'bitable') {
       if (operation.action === 'delete') return { apiDeletionAccepted: true, receipt: result, ...(resource.kind === 'documents' && result.task_id ? { asynchronous: true } : {}) }
       if (resource.kind === 'calendar') {
@@ -188,6 +232,10 @@ export class Resources {
         const value = await this.api(resource).request('GET', `/open-apis/docx/v1/documents/${id(documentId)}`, undefined, signal)
         if (value.document?.document_id !== documentId) throw new Error('document_readback_missing')
         return value
+      }
+      if (operation.action === 'append') {
+        const receipt = result.wikiContent as WikiContentReceipt
+        return { documentId: result.documentId, wikiContent: receipt.blockIds.length ? await verifyWikiContent(this.api(resource), result.documentId, receipt, signal) : receipt }
       }
       if (!Array.isArray(result.children) || result.children.length !== operation.params.text.split('\n').length || result.children.some((row: any) => !row.block_id)) throw new Error('document_append_receipt_missing')
       return { appendedBlockIds: result.children.map((row: any) => row.block_id), receipt: result }

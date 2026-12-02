@@ -56,12 +56,20 @@ export class CodingService {
     const row = this.db.prepare('SELECT request FROM coding WHERE token=? AND binding=?').get(token,this.binding(actor)) as any
     return this.command(actor,(row && JSON.parse(row.request).threadId ? 'resume-confirm ' : 'confirm ')+token,signal)
   }
-  /** Called only by the trusted task dispatcher after its separate execution grant. */
-  async scheduled(actor: TrustedActor, prompt: string, executionId: string, signal: AbortSignal) {
+  async authorizeScheduled(actor: TrustedActor) {
     if (!desktopOwner(actor) && !this.admins.includes(actor.userId)) throw new Error('coding_actor_not_authorized')
     await this.workspace(actor)
+  }
+  /** Called only by the dispatcher for an authorized task occurrence. */
+  async scheduled(actor: TrustedActor, prompt: string, executionId: string, signal: AbortSignal, mode: 'inspect' | 'apply' = 'apply') {
+    await this.authorizeScheduled(actor)
     if (!prompt.trim() || prompt.length > 120000 || !executionId || executionId.length > 300) throw new Error('invalid_task_execution')
-    const payload = { userId:actor.userId,chatId:actor.chatId,sessionId:actor.sessionId,cwd:actor.cwd,mode:'apply' as const,prompt,...(desktopFull(actor)?{fullAccess:true}:{}),skills:await this.skills.snapshot() }, request = {...payload,digest:codingDigest(payload)}, token='task:'+executionId
+    const payload = {
+      userId: actor.userId, chatId: actor.chatId, sessionId: actor.sessionId, cwd: actor.cwd, mode, prompt,
+      ...(mode === 'apply' && desktopFull(actor) ? { fullAccess: true } : {}),
+      ...(mode === 'apply' ? { skills: await this.skills.snapshot() } : {}),
+    }
+    const request = { ...payload, digest: codingDigest(payload) }, token = 'task:' + executionId
     const existing = this.db.prepare('SELECT binding,request FROM coding WHERE token=?').get(token) as any
     if (existing && (existing.binding !== this.binding(actor) || JSON.parse(existing.request).digest !== request.digest)) throw new Error('task_execution_collision')
     if (!existing) this.db.prepare("INSERT INTO coding VALUES(?,?,?,?,?,NULL)").run(token,this.binding(actor),JSON.stringify(request),Date.now()+this.confirmationTtlMs,'pending')

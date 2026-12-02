@@ -26,7 +26,11 @@ async function start(ctx: Context, config: Config, onBusy: (busy: () => boolean)
   const service = new CodingService(backend, path.join(directory, 'coding.sqlite'), config.adminUserIds, config.allowedRoots, config.historyOwnerUserId, config.executionTimeoutMs, config.confirmationTtlMs,new RunSkills(config.skillSourceDirectory,config.skillNames))
   onBusy(() => service.busy())
   const unregister = ctx.telebotCore.registerFeature('codex', request => service.command(request.actor, request.text, request.signal,request.id))
-  const unregisterTask = ctx.telebotCore.registerTaskExecutor('codex_apply', request => service.scheduled(request.actor, request.prompt, request.id, request.signal))
+  const unregisterTasks = (['inspect', 'apply'] as const).map(mode => ctx.telebotCore.registerTaskExecutor(
+    'codex_' + mode,
+    request => service.scheduled(request.actor, request.prompt, request.id, request.signal, mode),
+    actor => service.authorizeScheduled(actor),
+  ))
   const unregisterConfirm = ctx.telebotCore.registerConfirmations('codex', { pending: actor => service.pending(actor), confirm: (actor, token, signal) => service.confirm(actor,token,signal), cancel: (actor,token) => service.command(actor,'cancel '+token,AbortSignal.timeout(10000)) })
   ctx.tools.register(defineTool({
     name: 'telebot_codex', description: 'Request Codex inspect/plan under enforced read-only, or apply changes. Native owner full access applies immediately; Feishu/restricted native returns a frozen proposal for trusted confirmation. This tool cannot consume confirmation tokens.',
@@ -43,7 +47,7 @@ async function start(ctx: Context, config: Config, onBusy: (busy: () => boolean)
     if (!exec.agent || !['subagent_codex', 'codex'].includes(exec.name)) return undefined
     try { ctx.telebotCore.actor(exec.agent.session.id); return 'Use the authorized Telebot Codex entrypoint' } catch { return undefined }
   })
-  ctx.effect(() => async () => { unregister(); unregisterTask(); unregisterConfirm(); await service.dispose() })
+  ctx.effect(() => async () => { unregister(); unregisterTasks.forEach(remove => remove()); unregisterConfirm(); await service.dispose() })
 }
 
 export async function apply(ctx: Context, bootstrap: Config) {

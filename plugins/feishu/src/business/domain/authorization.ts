@@ -1,6 +1,7 @@
 /** Logical capabilities; platform API scopes are configured on the application. */
 export const permissionMatrix = Object.freeze({
   documents: ['read', 'create', 'update', 'delete'],
+  wiki: ['read', 'create', 'update', 'rename', 'append', 'move'],
   bitable: ['read', 'create', 'update', 'delete'],
   calendar: ['read', 'create', 'update', 'delete'],
   tasks: ['read', 'create', 'update', 'delete'],

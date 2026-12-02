@@ -7,7 +7,7 @@ export async function channelCommand(ports: ChannelPorts, entry: InboxEntry): Pr
   if (!match) return { status: 'failed', text: '命令格式不正确，请使用 /help。' }
   const name = match[1], argument = (match[2] ?? '').trim()
   if (name === 'remind' && ports.reminders) return { status: 'completed', text: await ports.reminders.command(entry) }
-  if (['codex', 'adviser', 'feishu', 'bitable', 'bases', 'schedule', 'publish', 'report'].includes(name) && ports.features) return ports.features.invoke(name, {
+  if (['codex', 'adviser', 'feishu', 'bitable', 'bases', 'resources', 'schedule', 'publish', 'report'].includes(name) && ports.features) return ports.features.invoke(name, {
     actor: { userId: entry.actor.authorizedUserId ?? entry.actor.ids[0], chatId: entry.chatId, sessionId: entry.spec.id, cwd: entry.spec.cwd,
       privateChat: Boolean(entry.actor.privateChat), origin: 'feishu', sourceId: entry.id, threadId: entry.threadId }, text: argument, signal: AbortSignal.timeout(20 * 60 * 1000),
   })

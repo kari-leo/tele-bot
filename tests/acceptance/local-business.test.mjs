@@ -1,12 +1,31 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import path from 'node:path'
 import { authorizeApi, collectPages, permissionMatrix } from '../../plugins/feishu/lib/business/domain/authorization.js'
 import { executeCoding, authorizeHistory, codingDigest } from '../../plugins/codex/lib/domain/coding.js'
+import { CodingService } from '../../plugins/codex/lib/adapters/service.js'
 import { Adviser } from '../../plugins/adviser/lib/domain/adviser.js'
+import { temporaryDirectory, cleanup } from '../support/temp-dir.mjs'
 
 const actor = { origin: 'feishu', userId: 'alice', chatId: 'chat' }
 const binding = { userId: 'alice', chatId: 'chat', sessionId: 'session', cwd: '/workspace' }
 const request = mode => { const value = { ...binding, mode, prompt: 'inspect project' }; return { ...value, digest: codingDigest(value) } }
+
+test('P4 inspect and apply scheduled occurrences keep their sandbox modes and execute each ID once', async t => {
+  const cwd=await temporaryDirectory(t),calls=[]
+  const backend={enforcesReadOnly:true,async execute(request,{sandbox}){calls.push({request,sandbox});return{status:'completed',text:'scheduled result'}},async dispose(){}}
+  const service=new CodingService(backend,path.join(cwd,'scheduled.sqlite'),['alice'],[cwd],'alice')
+  cleanup(t,()=>service.dispose())
+  const trusted={...binding,...actor,cwd,privateChat:true}
+  const signal=AbortSignal.timeout(5000)
+  await assert.rejects(service.authorizeScheduled({...trusted,userId:'other'}),/coding_actor_not_authorized/)
+  const full={...trusted,origin:'web',permissions:'full'}
+  assert.equal((await service.scheduled(full,'Check the project','inspect-1',signal,'inspect')).status,'completed')
+  assert.equal((await service.scheduled(full,'Check the project','inspect-1',signal,'inspect')).status,'completed')
+  await assert.rejects(service.scheduled(full,'Check the project','inspect-1',signal),/task_execution_collision/)
+  assert.equal((await service.scheduled(trusted,'Update the project','apply-1',signal)).status,'completed')
+  assert.deepEqual(calls.map(({request,sandbox})=>[request.mode,sandbox]),[['inspect','read-only'],['apply','workspace-write']])
+})
 
 test('P3 all four resource families require actor, exact capability, resource and unexpired application identity', () => {
   for (const [kind, actions] of Object.entries(permissionMatrix)) for (const action of actions) {

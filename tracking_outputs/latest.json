@@ -1,4 +1,321 @@
 {
+  "scheduledAuthorizationAndFeishuResourceLibrary20261202": {
+    "status": "installed_and_running",
+    "runtime": "0.2.1-rc.2",
+    "schedule": {
+      "autoGrant": "confirmed_task_version",
+      "frozenFields": ["origin", "actor", "cwd", "executor", "prompt", "rule"],
+      "executors": ["codex_inspect", "codex_apply"],
+      "legacyWaitingGrantsRemainExplicit": true
+    },
+    "resourceLibrary": {
+      "scope": "telebot_resource_access",
+      "resourceKinds": ["standalone_docx", "standalone_bitable_table", "wiki_docx", "wiki_bitable_table", "wiki_subtree"],
+      "defaultRegistration": "read_only",
+      "confirmation": ["originating_feishu_card", "official_native_owner_question"],
+      "sharedResourceSettings": true,
+      "unifiedDocxBody": true
+    },
+    "verification": {
+      "automationAndConsumersLocalPassed": 47,
+      "feishuCoreAndSettingsLocalPassed": 115,
+      "finalFeishuBusinessAndCoreLocalPassed": 43,
+      "finalDesktopLocalPassed": 6,
+      "feishuResourceChecksPerAcpAndWebProfile": 12,
+      "feishuChannelChecksPerAcpAndWebProfile": 15,
+      "settingsChecksPerHostAndDesktopProfile": 16,
+      "finalDesktopInstalledChecks": 21,
+      "finalCompositionAcpChecks": 27,
+      "finalCompositionWebChecks": 27,
+      "realFeishu": false,
+      "paidModels": false
+    },
+    "desktopInstallation": {
+      "profile": "desktop",
+      "installedAt": "2026-12-02T10:36:00+08:00",
+      "readyAt": "2026-12-02T10:36:28+08:00",
+      "releaseDirectory": "%LOCALAPPDATA%/TelebotReleases/telebot-0.1.0-dsh-0.2.1-rc.2-resource-library-20261202-103556",
+      "initialBackup": "%LOCALAPPDATA%/TelebotBackups/dsh-before-resource-library-20261202-100216/dsh",
+      "finalBackup": "%LOCALAPPDATA%/TelebotBackups/dsh-before-resource-library-20261202-103538/dsh",
+      "archives": {
+        "@telebot/core": "b91759dc305c514669f16643134ca31d2245d909b85ca719f0d5666f9760ff1b",
+        "@telebot/desktop": "8a6919e8134c5424c13f2610b675a28ff75c77afe9195806e5601f2f9d5b38ad",
+        "@telebot/codex": "195ffbffacd513eb35c4521f5caac674aead6c8eb7907e4af0978e7983e39811",
+        "@telebot/feishu": "6ee0d60fac38b065e938f52809918339b8d07fa0a3a16413ff21c7ac6545748b",
+        "@telebot/automation": "4b91c18fd85ce2362ef53f0142e73fafd8c6705bb6e14766263f2a8acf5c4015"
+      },
+      "installedArchiveFilesMatched": 138,
+      "matchedOfficialHostPeers": 23,
+      "singleCorePeer": true,
+      "preservedStateFilesBeforeStartup": 24,
+      "preservedConfigAndCredentialFilesAfterStartup": 6,
+      "storesReused": true,
+      "localReadiness": ["desktop_identity", "codex", "automation", "feishu_business", "feishu_channel_lease"],
+      "localWebhookGet": 405,
+      "desktopActivationFix": "actual_loopback_bind_with_official_owner_rpc"
+    }
+  },
+  "feishuResourceLibraryRequirements20261201": {
+    "status": "specified",
+    "plan": "HARNESS_DEVELOPMENT_PLAN.md#飞书资源库与对话授权",
+    "permissionScope": "telebot_resource_access"
+  },
+  "feishuWikiNodesPrepared20261201": {
+    "wikiCardEditingUpgrade": {
+      "desktopRetestDiagnosis": {
+        "localTimeZone": "Asia/Shanghai",
+        "wikiBodyToolAdvertisedAt": "17:19:28",
+        "wikiBodyActionAdvertised": "append_content",
+        "documentsInventoryAt": "17:19:31",
+        "documentsResourceCount": 0,
+        "documentInspectionFailures": [
+          { "at": "17:20:43", "error": "INVALID_ARGS", "count": 2 },
+          { "at": "17:20:45", "error": "unknown_resource" },
+          { "at": "17:20:46", "error": "resource_kind_mismatch" }
+        ],
+        "configuredWikiCapabilities": ["wiki.read", "wiki.create", "wiki.update", "wiki.move"],
+        "wikiToolCalled": false,
+        "docxWriteAttempted": false,
+        "remoteDocxAndBoardPermissions": "unverified",
+        "conflictingResourceDiscoveryGuidance": true
+      },
+      "diagnosis": {
+        "bodyTool": "feishu_documents",
+        "failedAt": ["16:48:28", "16:48:29", "16:50:47"],
+        "localErrors": ["missing_required_params_json", "unknown_resource", "unknown_resource"],
+        "completedNodeCreations": 2,
+        "docxApiReached": false
+      },
+      "releaseDirectory": "%LOCALAPPDATA%/TelebotReleases/telebot-0.1.0-dsh-0.2.1-rc.2-wiki-editor-20261201",
+      "archiveSha256": "4a46a442186f618c452a5ec74b0237bc86bdf15c64c2ff600a0293f37470ab67",
+      "verification": {
+        "feishuResourceTestsPassed": 15,
+        "feishuChannelLocalPassed": true,
+        "acpResourceChecksPassed": 11,
+        "webResourceChecksPassed": 11,
+        "acpChannelChecksPassed": 15,
+        "webChannelChecksPassed": 15,
+        "finalArchiveHashesMatched": true,
+        "realFeishuRetest": "pending_desktop_restart"
+      },
+      "desktopInstallation": {
+        "installedAt": "2026-12-01T17:10:37+08:00",
+        "profile": "desktop",
+        "backupDirectory": "%LOCALAPPDATA%/TelebotBackups/dsh-before-wiki-editor-20261201-170717/dsh",
+        "storeReused": ".runtime/compatibility/cache/pnpm/store/v11",
+        "updatedPackages": ["@telebot/feishu"],
+        "installedArchiveFilesMatched": 7,
+        "matchedOfficialHostPeers": 22,
+        "singleCorePeer": true,
+        "existingStateFilesPreserved": 11,
+        "runtimeStartup": "user_managed"
+      }
+    },
+    "diagnosis": {
+      "localTimeZone": "Asia/Shanghai",
+      "failedAt": ["15:50:29", "15:50:31", "15:50:35"],
+      "operation": "GET /open-apis/wiki/v2/spaces/get_node",
+      "status": 400,
+      "originalPlatformCodeAvailable": false,
+      "requestNowDeclaresWikiNodeType": true,
+      "safeNumericPlatformCodeRetained": true
+    },
+    "operations": ["list", "create", "update_title", "move"],
+    "authorizationBoundary": "configured_wiki_subtree",
+    "harness": "0.2.1-rc.2",
+    "releaseDirectory": "%LOCALAPPDATA%/TelebotReleases/telebot-0.1.0-dsh-0.2.1-rc.2-wiki-20261201",
+    "package": {
+      "name": "@telebot/feishu",
+      "version": "0.1.0",
+      "sha256": "0d8b9768ce33bdfa05405fff33d94fa644a0e45d675544114f721e735cabc506"
+    },
+    "verification": {
+      "command": "pnpm verify --module feishu-business",
+      "localPassed": true,
+      "acpChecksPassed": 10,
+      "webChecksPassed": 10,
+      "archiveHashesMatched": true,
+      "realFeishu": false
+    },
+    "desktopInstallation": {
+      "installedAt": "2026-12-01T16:11:59+08:00",
+      "profile": "desktop",
+      "backupDirectory": "%LOCALAPPDATA%/TelebotBackups/dsh-before-wiki-20261201-161113/dsh",
+      "storeReused": ".runtime/compatibility/cache/pnpm/store/v11",
+      "updatedPackages": ["@telebot/feishu"],
+      "officialPluginListVerified": true,
+      "installedArchiveFilesMatched": 4,
+      "matchedOfficialHostPeers": 22,
+      "singleCorePeer": true,
+      "existingStateFilesPreserved": 10,
+      "runtimeStartupAndWikiConfiguration": "user_managed"
+    },
+    "desktopRetestDiagnosis": {
+      "configurationSavedAt": "2026-12-01T16:22:22+08:00",
+      "configuredIdWasExamplePlaceholder": false,
+      "failedAt": "2026-12-01T16:22:34+08:00",
+      "tool": "feishu_wiki",
+      "failure": "trusted_channel_actor_required",
+      "sameSessionAs1617Failures": true,
+      "newFeishuInboundAroundFailure": false,
+      "desktopAdapterInstalled": false,
+      "feishuApiReached": false
+    },
+    "paginationFix": {
+      "failedAt": ["16:28:06", "16:28:08"],
+      "failure": "invalid_wiki_page_response",
+      "feishuApiReturnedSuccessEnvelope": true,
+      "originalResponseAvailable": false,
+      "releaseDirectory": "%LOCALAPPDATA%/TelebotReleases/telebot-0.1.0-dsh-0.2.1-rc.2-wiki-pages-20261201",
+      "archiveSha256": "7d6d7b556d5f9da4bc7734c9f42bad1ab5b603bf4df5a0c3c8dfbe0668061b7d",
+      "verification": {
+        "command": "pnpm verify --module feishu-business",
+        "feishuResourceTestsPassed": 14,
+        "acpChecksPassed": 10,
+        "webChecksPassed": 10,
+        "archiveHashesMatched": true,
+        "realFeishuRetest": "pending_desktop_restart"
+      },
+      "desktopInstalled": true,
+      "desktopInstallation": {
+        "installedAt": "2026-12-01T16:37:55+08:00",
+        "profile": "desktop",
+        "backupDirectory": "%LOCALAPPDATA%/TelebotBackups/dsh-before-wiki-pages-20261201-163754/dsh",
+        "storeReused": ".runtime/compatibility/cache/pnpm/store/v11",
+        "updatedPackages": ["@telebot/feishu"],
+        "installedArchiveFilesMatched": 4,
+        "matchedOfficialHostPeers": 22,
+        "singleCorePeer": true,
+        "existingStateFilesPreserved": 10,
+        "existingWikiResourcePreserved": true,
+        "runtimeStartup": "user_managed"
+      }
+    }
+  },
+  "desktopCodexProtocolDiagnosis20261201": {
+    "failure": "invalid_codex_protocol",
+    "desktopHostExecutable": "DSH Desktop Electron utility process",
+    "cliVersion": "0.160.0",
+    "installedAdapterNativeExecutableInitialize": "passed",
+    "installedAdapterJavaScriptShimUnderNodeInitialize": "passed",
+    "recommendedCliEntry": "native_windows_codex_exe",
+    "desktopSaveRetest": "user_managed"
+  },
+  "feishuOptionalFeaturesPrepared20261201": {
+    "harness": "0.2.1-rc.2",
+    "releaseDirectory": "%LOCALAPPDATA%/TelebotReleases/telebot-0.1.0-dsh-0.2.1-rc.2-features-20261201",
+    "packagesPrepared": ["@telebot/codex", "@telebot/automation"],
+    "archiveHashesMatched": true,
+    "codexCli": "0.160.0",
+    "codexCliVersionVerified": true,
+    "desktopInstallation": {
+      "installedAt": "2026-12-01T13:21:36+08:00",
+      "profile": "desktop",
+      "packagesEnabled": ["@telebot/codex", "@telebot/automation"],
+      "backupDirectory": "%LOCALAPPDATA%/TelebotBackups/dsh-before-features-20261201-132135/dsh",
+      "storeReused": ".runtime/compatibility/cache/pnpm/store/v11",
+      "composedProfileVerified": true,
+      "singleCorePeer": true,
+      "matchedOfficialHostPeers": 22,
+      "existingFeishuConfigurationAndCredentialsPreserved": true,
+      "runtimeStartup": "user_managed",
+      "featureConfiguration": "user_managed"
+    }
+  },
+  "feishuTunnel20261201": {
+    "name": "humanoid-feishu",
+    "provider": "Cloudflare Tunnel",
+    "management": "local",
+    "creationVerified": true,
+    "localCredentialPresent": true,
+    "publicHostnameConfigured": true,
+    "publicHostname": "humanoid-feishu.windborne.cc",
+    "dnsBoundAt": "2026-12-01T11:47:04+08:00",
+    "connectorStarted": true,
+    "windowsService": {
+      "automaticStartupRegistered": true,
+      "stateObserved": "running",
+      "cutoverVerified": true,
+      "backgroundConnectorRetired": true,
+      "verifiedAt": "2026-12-01T13:13:00+08:00",
+      "webhookGetStatus": 405,
+      "rootGetStatus": 404
+    },
+    "verification": {
+      "exactPathRouting": true,
+      "webhookGetStatus": 405,
+      "rootGetStatus": 404,
+      "trailingSlashGetStatus": 404
+    }
+  },
+  "dshDesktopFeishuConfiguration20261201": {
+    "savedAt": "2026-12-01T11:29:22+08:00",
+    "profile": "desktop",
+    "desktopSettingsVisible": true,
+    "configurationPageActive": true,
+    "dedicatedIngressConfigured": true,
+    "configuredPort": 3000,
+    "restartRequired": false,
+    "configuredPortReachable": true,
+    "localListenerProcess": "DSH Desktop",
+    "localWebhookGetStatus": 405,
+    "publicWebhookConfigured": true,
+    "feishuEventAndCallbackConfigurationAndRelease": "user_confirmed"
+  },
+  "dshDesktopSettingsFix20261201": {
+    "updatedAt": "2026-12-01T11:13:18+08:00",
+    "harness": "0.2.1-rc.2",
+    "profile": "desktop",
+    "symptom": "The Feishu backend loaded but Telebot was absent from Desktop Settings.",
+    "manager": "C:/tools/DSH Desktop/resources/app/lib/desktop-cli.js",
+    "releaseDirectory": "%LOCALAPPDATA%/TelebotReleases/telebot-0.1.0-dsh-0.2.1-rc.2-settings-20261201",
+    "backupDirectory": "%LOCALAPPDATA%/TelebotBackups/dsh-before-settings-fix-20261201-111317/dsh",
+    "updatedPackage": {
+      "name": "@telebot/core",
+      "version": "0.1.0",
+      "sha256": "80911f4360893534e92349bea6e7f41145029191502e43e47696b18cc2fbafd9"
+    },
+    "verification": {
+      "command": "pnpm verify --module settings --installed",
+      "settingsChecksPassed": 16,
+      "settingsDesktopChecksPassed": 16,
+      "installedManifestMatchesVerifiedArchive": true,
+      "feishuResolvesUpdatedCore": true,
+      "existingProfilePatchAndCredentialsPreserved": true,
+      "desktopVisualVerification": "user_managed"
+    }
+  },
+  "dshDesktopFeishuInstall20261201": {
+    "installedAt": "2026-12-01T10:44:41+08:00",
+    "harness": "0.2.1-rc.2",
+    "profile": "desktop",
+    "manager": "C:/tools/DSH Desktop/resources/app/lib/desktop-cli.js",
+    "releaseDirectory": "%LOCALAPPDATA%/TelebotReleases/telebot-0.1.0-dsh-0.2.1-rc.2",
+    "backupDirectory": "%LOCALAPPDATA%/TelebotBackups/dsh-before-feishu-20261201-104240/dsh",
+    "packages": [
+      {
+        "name": "@telebot/core",
+        "version": "0.1.0",
+        "sha256": "d6a6f500bcb63a50f4ee842414c050ca1e0bf5f98eb1cb8178f81ee4a6a43b1d"
+      },
+      {
+        "name": "@telebot/feishu",
+        "version": "0.1.0",
+        "sha256": "78c977a965033f0de1e4c0d7f7fa456eeb5b15796ba5ddca2f7cc1743b49027d"
+      }
+    ],
+    "verification": {
+      "desktopHostLoaded": true,
+      "desktopRendererPageLoaded": true,
+      "feishuConfigurationState": "awaiting_user_configuration",
+      "matchedOfficialHostPeers": 21,
+      "singleCorePeer": true,
+      "existingProfilePatchAndCredentialsPreserved": true,
+      "workspaceArchiveReferences": false,
+      "sourceAuthenticationSelected": "verification_token",
+      "realFeishuMessagesSent": 0
+    }
+  },
   "dshCompatibility20261126": {
     "from": "0.2.2-rc.3",
     "to": "0.2.1-rc.2",

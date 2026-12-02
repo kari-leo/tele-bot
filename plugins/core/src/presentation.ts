@@ -11,7 +11,7 @@ const labels: Record<string,string> = {
   interval:'间隔',weekdays:'星期（周一为 0）',catchUp:'补跑策略',grant:'授权任务',scope:'授权范围',version:'版本',authorized:'已授权自动执行',autoExecution:'自动执行授权',
   remote:'远端',branch:'分支',mutation:'文件变更',operation:'操作',content:'内容',artifacts:'产物',threadId:'Codex 会话',thread:'Codex 会话',data:'条目',turns:'会话记录',
   deliveries:'投递',outbox:'出站消息',scheduleState:'提醒状态',occurrence:'本次时间',outcomes:'执行结果',deliveryId:'投递编号',
-  known_resources_only:'仅已登记资源',capabilities:'允许操作',page:'页码',total:'总数',nextCursor:'后续页游标',nextPage:'后续页',
+  known_resources_only:'仅已登记资源',capabilities:'允许操作',sources:'来源链接',wikiSubtrees:'可查看的 Wiki 子树',inherited:'继承授权',choices:'可选项',page:'页码',total:'总数',nextCursor:'后续页游标',nextPage:'后续页',
   permissions:'权限',provider:'模型服务',model:'模型',active:'正在执行',globalSettingsMutableFromChannel:'允许从聊天修改全局设置',
 }
 const values: Record<string,string> = {
@@ -19,7 +19,7 @@ const values: Record<string,string> = {
   pending:'待处理',running:'执行中',scheduled:'已安排',active:'已启用',queued:'已入队',awaiting_authorization:'等待自动执行授权',awaiting_auth:'等待本次执行确认',
   expired:'已过期',superseded:'已被新预览替代',paused:'已暂停',deleted:'已删除',sent:'已发送',unavailable:'暂不可用',
   create:'新增',update:'修改',delete:'删除',inspect:'查看结构',query:'查询',publish:'原文发布',git:'提交并推送指定文件',files:'文件变更',
-  remind:'仅提醒',auto:'自动执行',confirm:'逐次确认',once:'单次',daily:'每天',weekly:'每周',research:'研究任务',codex_apply:'Codex 写入任务',
+  remind:'仅提醒',auto:'自动执行',confirm:'逐次确认',once:'单次',daily:'每天',weekly:'每周',research:'研究任务',codex_inspect:'Codex 只读检查',codex_apply:'Codex 写入任务',
   bitable:'多维表格',documents:'文档',calendar:'日历',tasks:'任务',
 }
 const privateKeys = new Set(['binding','actor','digest','frozenResource','nativeRequestDigest','tokenRef','policyVersion'])
